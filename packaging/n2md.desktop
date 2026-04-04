@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=n2md
+GenericName=Document to Markdown Converter
+Comment=Convert HWP, PDF, DOCX and more to Markdown
+Exec=n2md
+Icon=n2md
+Terminal=false
+Categories=Office;Utility;TextTools;
+Keywords=markdown;converter;hwp;pdf;docx;ocr;
+MimeType=application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;

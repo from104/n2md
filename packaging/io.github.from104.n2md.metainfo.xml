@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.from104.n2md</id>
+  <name>n2md</name>
+  <summary>Nothing to Markdown — Document converter</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      n2md converts various document formats (HWP, PDF, DOCX, PPTX, XLSX,
+      EPUB, HTML, ODT, RTF, images) to clean Markdown. Features drag-and-drop
+      GUI, batch folder conversion, OCR for scanned PDFs and images with
+      CJK language auto-detection.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/from104/n2md</url>
+  <url type="bugtracker">https://github.com/from104/n2md/issues</url>
+  <developer id="io.github.from104">
+    <name>Gi-hyeon Seo</name>
+  </developer>
+  <releases>
+    <release version="0.1.0" date="2026-04-05"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -70,8 +70,7 @@ def build():
         "--name", "n2md",
         "--add-data", "converters;converters",
         "--add-data", "main.py;.",
-        "--hidden-import", "customtkinter",
-        "--hidden-import", "tkinterdnd2",
+        "--hidden-import", "PySide6",
         "--hidden-import", "mammoth",
         "--hidden-import", "markdownify",
         "--hidden-import", "pptx",
@@ -98,9 +97,8 @@ def build():
         "--hidden-import", "typer",
         "--hidden-import", "rich",
         "--hidden-import", "PIL",
-        "--collect-all", "customtkinter",
-        "--collect-all", "tkinterdnd2",
-        "gui.py",
+        "--collect-all", "PySide6",
+        "gui_qt.py",
     ]
 
     result = subprocess.run(cmd, cwd=str(PROJECT_DIR))

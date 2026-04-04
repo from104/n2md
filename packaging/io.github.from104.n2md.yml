@@ -1,0 +1,54 @@
+app-id: io.github.from104.n2md
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+command: n2md
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --filesystem=home
+  - --device=dri
+
+modules:
+  # Tesseract OCR (선택적)
+  - name: tesseract
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_TRAINING_TOOLS=OFF
+    sources:
+      - type: archive
+        url: https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.0.tar.gz
+        sha256: 9b449a5e18e4b0e3eab3b2b2e000f2e49c88a5dff7289fcff9ffc13bcaf42e3e
+    post-install:
+      - install -d /app/share/tessdata
+
+  # Leptonica (tesseract dependency)
+  - name: leptonica
+    buildsystem: cmake-ninja
+    sources:
+      - type: archive
+        url: https://github.com/DanBloomberg/leptonica/releases/download/1.85.0/leptonica-1.85.0.tar.gz
+        sha256: 3745ae3bf271a6801a67808805a8f0e3cf197f9aa39f96d6068db9520b16b901
+
+  # Python application
+  - name: n2md
+    buildsystem: simple
+    build-commands:
+      - pip3 install --prefix=/app --no-deps .
+      - install -Dm644 packaging/n2md.desktop /app/share/applications/io.github.from104.n2md.desktop
+      - install -Dm644 packaging/io.github.from104.n2md.metainfo.xml /app/share/metainfo/io.github.from104.n2md.metainfo.xml
+    sources:
+      - type: dir
+        path: ..
+
+  # Python dependencies (pip로 설치)
+  - name: python-deps
+    buildsystem: simple
+    build-commands:
+      - pip3 install --prefix=/app -r requirements.txt
+    sources:
+      - type: file
+        path: ../requirements.txt

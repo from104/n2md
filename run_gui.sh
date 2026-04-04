@@ -22,4 +22,4 @@ echo "[System] Checking dependencies..."
 pip install -r requirements.txt
 
 echo "[System] Launching n2md GUI..."
-python gui.py
+python gui_qt.py
