@@ -1,0 +1,60 @@
+# Slint GUI 시제품 (1단계) 확인 기록
+
+2026-12-20, gofu (Ubuntu, GNOME Wayland, HiDPI 2x), Python 3.14.4, slint 1.19.1b1, PyInstaller 6.22.3.
+
+## 파일
+
+| 파일 | 내용 |
+|---|---|
+| `gui_slint.py` | 진입점. 콜백, 변환 스레드, 파일 대화상자, 테마 감지 |
+| `ui/main.slint` | 사이드바, 단일 파일 변환 페이지, 진행 로그, 상태바 |
+| `n2md-slint.spec` | PyInstaller 단일 실행 파일 spec |
+| `requirements-slint.txt` | requirements.txt 에서 PySide6·pytest 를 빼고 slint·pyinstaller 를 더한 목록 |
+
+변환 로직(`converters/`, `main.get_converter`)은 그대로 쓴다.
+
+## 실행
+
+```bash
+uv venv -p python3.14 venv-slint
+uv pip install --python venv-slint/bin/python -r requirements-slint.txt
+venv-slint/bin/python gui_slint.py [파일 ...]
+venv-slint/bin/pyinstaller --noconfirm n2md-slint.spec   # dist/n2md-slint
+```
+
+명령행 인자로 넘긴 파일은 목록에 바로 들어간다. 검증용 환경변수:
+`N2MD_AUTOCONVERT=1`(시작 직후 변환), `N2MD_SNAPSHOT=경로.png`, `N2MD_SNAPSHOT_DELAY=초`(창을 PNG 로 저장하고 종료).
+
+## 확인 결과
+
+| 항목 | 결과 | 근거 |
+|---|---|---|
+| a) OS 파일 매니저 드래그앤드롭 | 미확인, 사실상 불가 | `DropArea`(1.17 도입)는 앱 안 드래그만 공식 지원한다. 1.17 발표문에 따르면 외부 앱과 주고받는 드롭은 winit 쪽에서 개발 중이다. Python `DataTransfer` 에는 `plain_text`·`image` 만 있고 파일 목록 필드가 없다. GTK3 드래그 소스와 xdotool(X11/Xwayland)로 자동 시험했으나 드래그가 시작되지 않아 판정하지 못했다. 코드는 드롭이 오면 `text/uri-list`·경로 텍스트를 해석하도록 준비돼 있다 |
+| b) 한글 텍스트·경로 | 성공 | `한글 폴더/문서 모음/한글 문서.hwpx` 등 한글 경로를 읽고 쓰기 정상. UI 한글 렌더링 정상(Noto Sans KR) |
+| c) 샘플 변환 | 성공 4/4 | hwpx 2개, docx, pdf. 변환은 백그라운드 스레드, 결과는 `invoke_from_event_loop` 로 UI 에 반영 |
+| d) PyInstaller 단일 실행 파일 | 성공 | `dist/n2md-slint` 115MB. `slint.abi3.so` 와 `ui/main.slint` 포함. 실행 파일로 한글 경로 3개 변환 확인 |
+| e) 스크린샷 | 성공 | `Window.take_snapshot()` 으로 저장 |
+
+## 발견한 문제와 대응
+
+- **스레드와 GC**: slint 의 `PyStruct` 는 만든 스레드에서만 해제돼야 한다(pyo3 unsendable). 변환 워커 스레드에서 순환 GC 가 돌면 `PyStruct is unsendable, but sent to another thread` 패닉으로 프로세스가 죽는다. 변환 중에는 `gc.disable()`, 끝나면 이벤트 루프 스레드에서 `gc.enable(); gc.collect()` 로 막았다. 워커 스레드에서는 slint 객체를 만지지 않고 `ui_call()`(= `invoke_from_event_loop`)만 쓴다.
+- `if` 블록 안 요소는 바깥 함수에서 id 로 접근할 수 없다. 로그 자동 스크롤은 `log-tick` 속성과 `changed` 핸들러로 처리했다.
+- `Palette.color-scheme` 는 속성 바인딩이 안 되고 함수에서 대입해야 한다(`apply-theme()`).
+- 파일 대화상자는 Slint 에 없다. 리눅스는 zenity → kdialog → tkinter, 그 밖은 tkinter 를 별도 스레드에서 띄운다.
+- 기존 `venv/` 는 시스템 python 이 3.12 → 3.14 로 바뀌면서 깨져 있다(의존성이 lib/python3.12 에만 있음).
+- 컴파일 시 "No edition is set" 경고가 나온다. `slint-project.json` 에 edition 1.19 를 지정하면 사라진다(미적용).
+
+## 남은 일
+
+- 폴더 일괄 변환 페이지 이식
+- 외부 파일 드롭: 사람이 파일 매니저에서 한 번 끌어다 놓아 확인 필요. 안 되면 대안은 명령행 인자/"연결 프로그램"(.desktop `%F`, Windows 탐색기 "보내기"), 클립보드 붙여넣기(파일 매니저 복사 → Ctrl+V), 또는 Qt 백엔드
+- 진행 막대 색이 Fluent 스타일 기본 강조색(분홍)이라 Theme.accent 와 맞지 않는다
+
+## Windows 에서 확인할 점
+
+- slint 휠(abi3) 설치와 Python 3.12+ 요구
+- 탐색기 드래그앤드롭(winit Windows 백엔드는 `DroppedFile` 을 내지만 Slint `DropArea` 로 전달되는지)
+- tkinter 파일 대화상자를 보조 스레드에서 띄울 때 창 앞쪽 표시·포커스
+- 다크 테마 감지(레지스트리 `AppsUseLightTheme`)와 Malgun Gothic 대체 글꼴
+- PyInstaller exe 에 `slint.abi3.pyd`·`ui/main.slint` 포함, `console=False` 동작
+- 한글 사용자명 경로(`C:\Users\홍길동\...`)
