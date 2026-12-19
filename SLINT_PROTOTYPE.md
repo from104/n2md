@@ -49,6 +49,13 @@ ydotool(uinput, 실제 커널 입력)로 GTK3 드래그 소스에서 한글 경�
 - Slint 1.17 발표문: 외부 앱과의 드래그앤드롭은 winit 쪽 작업이 끝나야 한다.
 - Rust 로 만들면 Slint 의 winit 접근 API(`slint::winit_030` 의 창 이벤트 가로채기)로 `WindowEvent::DroppedFile` 을 직접 받을 여지가 있다. Python 바인딩에는 그런 통로가 없다(미검증).
 
+### Rust 확인 (rust-dnd-test/)
+
+- slint 1.19.1 Rust 는 winit 0.30.13 을 쓰고, `on_winit_window_event` 로 `DroppedFile` 을 받을 수 있게 빌드된다(앱 작성·빌드 완료).
+- winit 0.30.13 소스상 `DroppedFile` 은 X11·Windows·macOS 에서만 나온다. Wayland 백엔드에는 드래그앤드롭이 없다.
+- Python 판 X11 시험에서 winit 이 실제로 `text/uri-list` 를 가져간 것과 합치면, Rust 판은 X11·Windows 에서 드롭을 받을 가능성이 높다. Wayland 네이티브에서는 받지 못한다.
+- GUI 드롭 시험은 시험 도중 화면이 잠겨 끝내지 못했다. 잠금이 풀린 상태에서 `rust-dnd-test` 를 X11 로 띄워 다시 시험해야 한다.
+
 ## 발견한 문제와 대응
 
 - **스레드와 GC**: slint 의 `PyStruct` 는 만든 스레드에서만 해제돼야 한다(pyo3 unsendable). 변환 워커 스레드에서 순환 GC 가 돌면 `PyStruct is unsendable, but sent to another thread` 패닉으로 프로세스가 죽는다. 변환 중에는 `gc.disable()`, 끝나면 이벤트 루프 스레드에서 `gc.enable(); gc.collect()` 로 막았다. 워커 스레드에서는 slint 객체를 만지지 않고 `ui_call()`(= `invoke_from_event_loop`)만 쓴다.

@@ -1,0 +1,15 @@
+[package]
+name = "rust-dnd-test"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# n2md 저장소 안의 독립 시험 크레이트 (상위 워크스페이스 없음)
+[workspace]
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
+
+[profile.release]
+strip = true
+lto = "thin"
