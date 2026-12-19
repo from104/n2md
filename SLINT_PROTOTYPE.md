@@ -29,11 +29,25 @@ venv-slint/bin/pyinstaller --noconfirm n2md-slint.spec   # dist/n2md-slint
 
 | 항목 | 결과 | 근거 |
 |---|---|---|
-| a) OS 파일 매니저 드래그앤드롭 | 미확인, 사실상 불가 | `DropArea`(1.17 도입)는 앱 안 드래그만 공식 지원한다. 1.17 발표문에 따르면 외부 앱과 주고받는 드롭은 winit 쪽에서 개발 중이다. Python `DataTransfer` 에는 `plain_text`·`image` 만 있고 파일 목록 필드가 없다. GTK3 드래그 소스와 xdotool(X11/Xwayland)로 자동 시험했으나 드래그가 시작되지 않아 판정하지 못했다. 코드는 드롭이 오면 `text/uri-list`·경로 텍스트를 해석하도록 준비돼 있다 |
+| a) OS 파일 매니저 드래그앤드롭 | 실패 (X11·Wayland 모두) | 아래 「드래그앤드롭 시험」 참고 |
 | b) 한글 텍스트·경로 | 성공 | `한글 폴더/문서 모음/한글 문서.hwpx` 등 한글 경로를 읽고 쓰기 정상. UI 한글 렌더링 정상(Noto Sans KR) |
 | c) 샘플 변환 | 성공 4/4 | hwpx 2개, docx, pdf. 변환은 백그라운드 스레드, 결과는 `invoke_from_event_loop` 로 UI 에 반영 |
 | d) PyInstaller 단일 실행 파일 | 성공 | `dist/n2md-slint` 115MB. `slint.abi3.so` 와 `ui/main.slint` 포함. 실행 파일로 한글 경로 3개 변환 확인 |
 | e) 스크린샷 | 성공 | `Window.take_snapshot()` 으로 저장 |
+
+## 드래그앤드롭 시험
+
+ydotool(uinput, 실제 커널 입력)로 GTK3 드래그 소스에서 한글 경로 파일 URI 를 끌어다 놓았다. 같은 위치·크기의 GTK3 드롭 대상 창을 대조군으로 두었다. `N2MD_DEBUG=1` 이면 `DropArea` 진입(`drag-entered`)과 드롭(`dropped`)이 stderr 에 찍힌다.
+
+| 경로 | GTK 대조군 | Slint 앱 |
+|---|---|---|
+| X11 소스 → X11 대상 (Xwayland, `WAYLAND_DISPLAY=`) | 수신 성공 | DropArea 이벤트 없음. 소스는 `text/uri-list` 를 내줬다 = winit 은 드롭을 받아 데이터를 가져갔지만 Slint 가 DropArea 로 넘기지 않음 |
+| Wayland 소스 → Wayland 대상 | 수신 성공 | DropArea 이벤트 없음. 데이터 요청도 없음 |
+
+- slint 1.19.1b1 Python 휠에는 winit 백엔드만 있고 Qt 백엔드는 빌드돼 있지 않다(`SLINT_BACKEND=qt` 불가).
+- xdotool(XTest)로는 Xwayland 안에서도 드래그가 시작되지 않는다. 자동 시험에는 ydotool 이 필요하다.
+- Slint 1.17 발표문: 외부 앱과의 드래그앤드롭은 winit 쪽 작업이 끝나야 한다.
+- Rust 로 만들면 Slint 의 winit 접근 API(`slint::winit_030` 의 창 이벤트 가로채기)로 `WindowEvent::DroppedFile` 을 직접 받을 여지가 있다. Python 바인딩에는 그런 통로가 없다(미검증).
 
 ## 발견한 문제와 대응
 
@@ -47,7 +61,7 @@ venv-slint/bin/pyinstaller --noconfirm n2md-slint.spec   # dist/n2md-slint
 ## 남은 일
 
 - 폴더 일괄 변환 페이지 이식
-- 외부 파일 드롭: 사람이 파일 매니저에서 한 번 끌어다 놓아 확인 필요. 안 되면 대안은 명령행 인자/"연결 프로그램"(.desktop `%F`, Windows 탐색기 "보내기"), 클립보드 붙여넣기(파일 매니저 복사 → Ctrl+V), 또는 Qt 백엔드
+- 외부 파일 드롭 대안: 명령행 인자/"연결 프로그램"(.desktop `%F`, Windows 탐색기 "보내기"), 클립보드 붙여넣기(파일 매니저 복사 → Ctrl+V), 또는 Rust 에서 winit 이벤트 직접 처리
 - 진행 막대 색이 Fluent 스타일 기본 강조색(분홍)이라 Theme.accent 와 맞지 않는다
 
 ## Windows 에서 확인할 점

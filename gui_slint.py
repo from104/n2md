@@ -42,6 +42,11 @@ def ui_call(fn, *args):
     slint.native.invoke_from_event_loop(lambda: fn(*args))
 
 
+def debug(msg: str):
+    if os.environ.get("N2MD_DEBUG"):
+        print(f"[n2md] {msg}", file=sys.stderr, flush=True)
+
+
 def get_unique_filename(filepath: Path) -> Path:
     if not filepath.exists():
         return filepath
@@ -172,6 +177,7 @@ class N2MDApp:
         w.clear_log = self.on_clear_log
         w.toggle_theme = self.on_toggle_theme
         w.files_dropped = self.on_files_dropped
+        w.drag_entered = lambda: debug("drag-entered")
 
     # 상태 갱신 (항상 이벤트 루프 스레드에서 호출)
     def log(self, msg: str):
@@ -256,6 +262,7 @@ class N2MDApp:
     def on_files_dropped(self, event):
         data = event["data"]
         text = data.plain_text if data is not None else None
+        debug(f"dropped: plain_text={text!r} has_image={getattr(data, 'has_image', None)}")
         if not text:
             self.log("[드롭] 텍스트 데이터가 없는 드롭 (파일 목록을 받지 못함)")
             return
