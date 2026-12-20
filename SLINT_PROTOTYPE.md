@@ -86,3 +86,9 @@ ydotool(uinput, 실제 커널 입력)로 GTK3 드래그 소스에서 한글 경�
 - 다크 테마 감지(레지스트리 `AppsUseLightTheme`)와 Malgun Gothic 대체 글꼴
 - PyInstaller exe 에 `slint.abi3.pyd`·`ui/main.slint` 포함, `console=False` 동작
 - 한글 사용자명 경로(`C:\Users\홍길동\...`)
+
+## 2단계(Rust 재작성) 참고
+
+- HWP/HWPX: `rhwp` 크레이트를 참고·사용 후보로 둔다(기현님 지시, 2026-12-20). 0.9.2 기준 MIT, Rust 1.93.1 이상, HWP/HWPX 문서 엔진(Rust·WASM·CLI). 저장소 github.com/edwardkim/rhwp.
+  - 기본 기능에 `wasm-api`·`pdf-import`(pdf_oxide 등)가 켜져 있다. 데스크톱 앱에서는 `default-features = false` 로 필요한 기능만 켤지 확인이 필요하다.
+  - 현재 Python 판 `converters/hwp.py`(olefile+zlib 직접 파싱)·`hwpx.py` 출력과 같은 샘플로 비교해 Markdown 변환 품질을 판정한다.
