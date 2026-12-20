@@ -63,6 +63,8 @@ XDG_DATA_HOME=/tmp/n2md-dl HOME=/tmp/n2md-dl n2md model-download --yes          
 | `N2MD_SUBFOLDERS=1` | 하위 폴더 포함 켜기 |
 | `N2MD_AUTOSTART=single\|folder` | 인자로 준 파일·폴더를 넣고 바로 변환 |
 | `N2MD_AUTOSTART=model-ask\|model-get` | 모델 받기 확인 화면 띄우기, 바로 받기 |
+| `N2MD_LOG=1` | 로그 서랍을 연 채로 시작 |
+| `N2MD_EXTS=1` | 확장자 고르기 팝업을 연 채로 시작 |
 | `N2MD_DEBUG=1` | 끌어 놓기 이벤트를 stderr 로 출력 |
 | `XDG_CONFIG_HOME` | 설정 파일 위치를 옮겨 실제 설정을 건드리지 않음 |
 

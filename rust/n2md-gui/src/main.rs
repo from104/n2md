@@ -991,6 +991,12 @@ fn main() -> Result<(), slint::PlatformError> {
     } else if std::env::var("N2MD_PAGE").as_deref() == Ok("1") {
         ui.set_page(1);
     }
+    if std::env::var_os("N2MD_LOG").is_some() {
+        ui.set_log_open(true);
+    }
+    if std::env::var_os("N2MD_EXTS").is_some() {
+        ui.invoke_open_exts();
+    }
     refresh_counts(&ui);
 
     log(

@@ -85,7 +85,7 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 
 ## n2md-gui
 
-- `ui/app.slint`: 사이드바(단일 파일, 폴더 일괄, 정보), 페이지별 카드, `LlmCard`(백엔드 알약 단추, 모델 받기 확인·진행), 진행 로그, 상태바. 다크·라이트 색은 `Theme` 전역에 있다.
+- `ui/app.slint`: 머리줄(앱 아이콘, 단일 파일·폴더 일괄 세그먼트, 테마·정보 단추), `FileArea`(빈 목록은 끌어 놓기 영역), `OptionsCard`(저장 위치·LLM 다듬기·확장자·하위 폴더 설정 행, LLM 을 켜면 엔진 설정 행이 펼쳐진다), 아래 동작줄, 로그 서랍, 확장자 고르기 팝업. 색·모서리는 `Theme` 전역(UNIM 디자인 토큰), 규칙은 `docs/design/system/README.md`.
 - `src/main.rs`: 목록 모델(`VecModel`)을 스레드 지역 `State` 에 두고 작업 스레드는 `Poster` 로 `Msg` 를 보내 `slint::invoke_from_event_loop` 에서 화면을 고친다. 변환·모델 받기 모두 이 방식이다.
 - 설정: `settings.json` 에 LLM 카드 값만 저장한다. API 키는 저장하지 않는다.
 - 끌어 놓기: `slint::winit_030::WinitWindowAccessor::on_winit_window_event` 로 winit `DroppedFile` 을 받는다. winit 0.30 은 Wayland 끌어 놓기가 없어 Linux Wayland 세션에서는 시작할 때 `WAYLAND_DISPLAY` 를 지워 Xwayland 로 띄운다.
