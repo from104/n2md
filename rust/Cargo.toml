@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["n2md-core", "n2md-cli", "n2md-gui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.88"
+
+[workspace.dependencies]
+n2md-core = { path = "n2md-core" }
+
+[profile.release]
+strip = true
+lto = "thin"

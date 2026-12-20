@@ -1,0 +1,681 @@
+//! n2md GUI (Rust + Slint). gui_qt.py 화면을 옮긴 것이다.
+//!
+//! - 변환은 백그라운드 스레드에서 돌리고, 화면 갱신은 `slint::invoke_from_event_loop` 로만 한다.
+//! - 파일 드롭은 winit 의 `WindowEvent::DroppedFile` 을 직접 받는다. winit 0.30 은 Wayland 에서
+//!   드롭을 지원하지 않으므로 리눅스에서는 시작할 때 X11(Xwayland) 로 띄운다 (`N2MD_WAYLAND=1` 이면 그대로).
+//!
+//! 검증용 환경변수: `N2MD_THEME=dark|light`, `N2MD_PAGE=1`(폴더 페이지로 시작),
+//! `N2MD_AUTOSTART=single|folder`(시작 직후 변환), `N2MD_SUBFOLDERS=1`(하위 폴더 포함), `N2MD_DEBUG=1`(드롭 이벤트 stderr 출력).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+slint::include_modules!();
+
+use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use n2md_core::{ConvertOptions, SUPPORTED_EXTENSIONS, collect_files, convert_file, python, truncate_path};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+
+const MAX_PATH_DISPLAY: usize = 50;
+const MAX_LOG_LINES: usize = 5000;
+
+const ST_PLAIN: i32 = 0;
+const ST_BUSY: i32 = 1;
+const ST_OK: i32 = 2;
+const ST_WARN: i32 = 3;
+const ST_ERR: i32 = 4;
+
+const ROW_PENDING: i32 = 0;
+const ROW_DONE: i32 = 1;
+const ROW_ERROR: i32 = 2;
+const ROW_PARTIAL: i32 = 3;
+
+#[derive(Clone)]
+struct State {
+    single: Rc<VecModel<Item>>,
+    folder: Rc<VecModel<Item>>,
+    exts: Rc<VecModel<ExtItem>>,
+    log: Rc<VecModel<SharedString>>,
+}
+
+thread_local! {
+    static STATE: OnceCell<State> = const { OnceCell::new() };
+}
+
+fn st() -> State {
+    STATE.with(|s| s.get().expect("상태 초기화 전").clone())
+}
+
+fn debug(msg: &str) {
+    if std::env::var_os("N2MD_DEBUG").is_some() {
+        eprintln!("[n2md] {msg}");
+    }
+}
+
+// ── 시작 환경 ────────────────────────────────────────────────
+
+/// 리눅스 Wayland 세션이면 X11 로 띄운다. 반환값: 파일 드롭을 받을 수 있는지.
+fn choose_backend() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let x11 = std::env::var_os("DISPLAY").is_some();
+        if wayland {
+            if std::env::var_os("N2MD_WAYLAND").is_none() && x11 {
+                // SAFETY: 다른 스레드를 만들기 전, main 첫머리에서만 호출한다.
+                unsafe { std::env::remove_var("WAYLAND_DISPLAY") };
+                return true;
+            }
+            return false;
+        }
+    }
+    true
+}
+
+fn run_quiet(program: &str, args: &[&str]) -> Option<String> {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.args(args).stderr(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// 시스템 다크 모드 감지 (gui_qt.py 와 같이 감지 실패 시 다크).
+fn detect_dark() -> bool {
+    if let Ok(t) = std::env::var("N2MD_THEME") {
+        return t != "light";
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(s) = run_quiet("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]) {
+            if s.contains("dark") {
+                return true;
+            }
+            if s.contains("light") {
+                return false;
+            }
+        }
+        if let Some(s) = run_quiet("gsettings", &["get", "org.gnome.desktop.interface", "gtk-theme"]) {
+            return s.to_lowercase().contains("dark");
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Some(s) = run_quiet(
+            "reg",
+            &[
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "/v",
+                "AppsUseLightTheme",
+            ],
+        ) {
+            return !s.contains("0x1");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return run_quiet("defaults", &["read", "-g", "AppleInterfaceStyle"])
+            .is_some_and(|s| s.contains("Dark"));
+    }
+    #[allow(unreachable_code)]
+    true
+}
+
+fn mono_font() -> &'static str {
+    if cfg!(windows) {
+        "Consolas"
+    } else if cfg!(target_os = "macos") {
+        "Menlo"
+    } else {
+        // "monospace" 별칭은 Slint 글꼴 선택에서 풀리지 않는다. 한글 고정폭 글꼴을 직접 지정한다.
+        "Noto Sans Mono CJK KR"
+    }
+}
+
+// ── 목록 ────────────────────────────────────────────────────
+
+fn make_item(path: &Path) -> Item {
+    let p = path.to_string_lossy();
+    Item {
+        path: p.as_ref().into(),
+        display: truncate_path(&p, MAX_PATH_DISPLAY).into(),
+        status: ROW_PENDING,
+        badge: SharedString::new(),
+    }
+}
+
+fn count_text(model: &VecModel<Item>) -> SharedString {
+    let n = model.row_count();
+    let done = model.iter().filter(|r| r.status == ROW_DONE || r.status == ROW_PARTIAL).count();
+    if done > 0 { format!("{n}개 항목 (완료: {done})") } else { format!("{n}개 항목") }.into()
+}
+
+fn refresh_counts(ui: &AppWindow) {
+    let s = st();
+    ui.set_single_count(count_text(&s.single));
+    ui.set_folder_count(count_text(&s.folder));
+}
+
+fn find_row(model: &VecModel<Item>, path: &str) -> Option<usize> {
+    model.iter().position(|r| r.path == path)
+}
+
+fn update_row(model: &VecModel<Item>, path: &str, f: impl FnOnce(&mut Item)) {
+    if let Some(i) = find_row(model, path) {
+        let mut row = model.row_data(i).unwrap();
+        f(&mut row);
+        model.set_row_data(i, row);
+    }
+}
+
+fn add_single(ui: &AppWindow, paths: Vec<PathBuf>) {
+    let s = st();
+    for p in paths.into_iter().filter(|p| p.is_file()) {
+        if find_row(&s.single, &p.to_string_lossy()).is_none() {
+            s.single.push(make_item(&p));
+        }
+    }
+    refresh_counts(ui);
+}
+
+/// 폴더는 그대로, 파일은 상위 폴더로 바꿔 넣는다.
+fn add_folders(ui: &AppWindow, paths: Vec<PathBuf>) {
+    let s = st();
+    for p in paths {
+        let dir = if p.is_dir() {
+            p
+        } else if p.is_file() {
+            match p.parent() {
+                Some(d) => d.to_path_buf(),
+                None => continue,
+            }
+        } else {
+            continue;
+        };
+        if find_row(&s.folder, &dir.to_string_lossy()).is_none() {
+            s.folder.push(make_item(&dir));
+        }
+    }
+    rescan_folders(ui);
+}
+
+fn selected_exts() -> Vec<String> {
+    st().exts.iter().filter(|e| e.checked).map(|e| e.name.to_string()).collect()
+}
+
+/// 대기 중인 폴더마다 변환 대상 파일 수를 배지에 표시한다.
+fn rescan_folders(ui: &AppWindow) {
+    let s = st();
+    let exts = selected_exts();
+    let recursive = ui.get_include_subfolders();
+    for i in 0..s.folder.row_count() {
+        let mut row = s.folder.row_data(i).unwrap();
+        if row.status != ROW_PENDING {
+            continue;
+        }
+        let dir = PathBuf::from(row.path.as_str());
+        if !dir.is_dir() {
+            continue;
+        }
+        let n = collect_files(&dir, &exts, recursive).len();
+        row.badge = if n > 0 { format!("{n}개 파일") } else { "파일 없음".into() }.into();
+        s.folder.set_row_data(i, row);
+    }
+    refresh_counts(ui);
+}
+
+fn remove_row(ui: &AppWindow, model: &VecModel<Item>, path: &str) {
+    if let Some(i) = find_row(model, path) {
+        model.remove(i);
+    }
+    refresh_counts(ui);
+}
+
+// ── 로그·상태 ────────────────────────────────────────────────
+
+fn log(ui: &AppWindow, msg: &str) {
+    let l = st().log;
+    for line in msg.split('\n') {
+        l.push(line.into());
+    }
+    while l.row_count() > MAX_LOG_LINES {
+        l.remove(0);
+    }
+    ui.set_log_tick(ui.get_log_tick().wrapping_add(1));
+}
+
+fn set_status(ui: &AppWindow, text: &str, kind: i32) {
+    ui.set_status_text(text.into());
+    ui.set_status_kind(kind);
+}
+
+/// 작업 스레드 → UI 스레드 메시지
+enum Msg {
+    Log(String),
+    Progress(f32),
+    Status(String, i32),
+    FileDone(String, String),
+    FileError(String, String),
+    FolderDone(String, usize, usize),
+    Converting(bool),
+    AddSingle(Vec<PathBuf>),
+    AddFolders(Vec<PathBuf>),
+    SingleOutput(String),
+    FolderOutput(String),
+}
+
+fn apply(ui: &AppWindow, m: Msg) {
+    let s = st();
+    match m {
+        Msg::Log(t) => log(ui, &t),
+        Msg::Progress(v) => ui.set_progress(v),
+        Msg::Status(t, k) => set_status(ui, &t, k),
+        Msg::FileDone(p, name) => {
+            update_row(&s.single, &p, |r| {
+                r.status = ROW_DONE;
+                r.badge = format!("✓ {}", if name.is_empty() { "완료" } else { &name }).into();
+            });
+            refresh_counts(ui);
+        }
+        Msg::FileError(p, err) => update_row(&s.single, &p, |r| {
+            let short: String = if err.chars().count() > 30 {
+                format!("{}...", err.chars().take(30).collect::<String>())
+            } else {
+                err.clone()
+            };
+            r.status = ROW_ERROR;
+            r.badge = format!("✗ {short}").into();
+        }),
+        Msg::FolderDone(p, ok, total) => {
+            update_row(&s.folder, &p, |r| {
+                if ok == total {
+                    r.status = ROW_DONE;
+                    r.badge = format!("✓ {ok}/{total} 성공").into();
+                } else {
+                    r.status = ROW_PARTIAL;
+                    r.badge = format!("⚠ {ok}/{total} 성공").into();
+                }
+            });
+            refresh_counts(ui);
+        }
+        Msg::Converting(on) => ui.set_converting(on),
+        Msg::AddSingle(v) => add_single(ui, v),
+        Msg::AddFolders(v) => add_folders(ui, v),
+        Msg::SingleOutput(p) => ui.set_single_output(p.into()),
+        Msg::FolderOutput(p) => ui.set_folder_output(p.into()),
+    }
+}
+
+#[derive(Clone)]
+struct Poster(Weak<AppWindow>);
+
+impl Poster {
+    fn send(&self, m: Msg) {
+        let w = self.0.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = w.upgrade() {
+                apply(&ui, m);
+            }
+        });
+    }
+}
+
+// ── 대화상자 (별도 스레드) ────────────────────────────────────
+
+fn pick_files(p: Poster) {
+    std::thread::spawn(move || {
+        let exts: Vec<&str> = SUPPORTED_EXTENSIONS.iter().map(|e| &e[1..]).collect();
+        if let Some(files) = rfd::FileDialog::new()
+            .set_title("변환할 문서 파일 선택")
+            .add_filter("지원하는 모든 파일", &exts)
+            .add_filter("모든 파일", &["*"])
+            .pick_files()
+        {
+            p.send(Msg::AddSingle(files));
+        }
+    });
+}
+
+fn pick_folder(p: Poster, title: &'static str, make: fn(PathBuf) -> Msg) {
+    std::thread::spawn(move || {
+        if let Some(d) = rfd::FileDialog::new().set_title(title).pick_folder() {
+            p.send(make(d));
+        }
+    });
+}
+
+// ── 변환 ────────────────────────────────────────────────────
+
+const RULE: &str = "────────────────────────────────────────";
+
+fn start_single(ui: &AppWindow, p: Poster) {
+    if ui.get_converting() {
+        return;
+    }
+    let s = st();
+    let pending: Vec<String> =
+        s.single.iter().filter(|r| r.status == ROW_PENDING).map(|r| r.path.to_string()).collect();
+    if pending.is_empty() {
+        let msg = if s.single.row_count() > 0 {
+            "모든 파일이 이미 변환되었습니다. 목록을 비우고 새 파일을 추가하세요."
+        } else {
+            "변환할 파일을 추가해주세요."
+        };
+        set_status(ui, msg, ST_WARN);
+        return;
+    }
+    let output = ui.get_single_output().to_string();
+    ui.set_converting(true);
+    ui.set_progress(0.0);
+    std::thread::spawn(move || {
+        let opts = ConvertOptions::default();
+        let _ = python::bridge().setup(); // 엔진 확인 로그가 변환 로그보다 먼저 나오게
+        let total = pending.len();
+        p.send(Msg::Status("변환 중...".into(), ST_BUSY));
+        p.send(Msg::Log(format!("\n{RULE}\n파일 변환 시작 (총 {total}개)\n{RULE}")));
+        let mut ok = 0;
+        for (i, path) in pending.iter().enumerate() {
+            let input = PathBuf::from(path);
+            let name = input.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if !input.exists() {
+                p.send(Msg::FileError(path.clone(), "파일 없음".into()));
+                p.send(Msg::Log(format!("  [건너뜀] 파일 없음: {name}")));
+            } else {
+                let out_dir = if output.is_empty() {
+                    input.parent().map(Path::to_path_buf).unwrap_or_default()
+                } else {
+                    PathBuf::from(&output)
+                };
+                p.send(Msg::Log(format!("  변환 중: {name}")));
+                match convert_file(&input, &out_dir, None, false, &opts) {
+                    Ok(out) => {
+                        ok += 1;
+                        p.send(Msg::Log(format!("  ✓ {out}")));
+                        p.send(Msg::FileDone(path.clone(), out));
+                    }
+                    Err(e) => {
+                        p.send(Msg::Log(format!("  ✗ {name}: {e}")));
+                        p.send(Msg::FileError(path.clone(), e.to_string()));
+                    }
+                }
+            }
+            p.send(Msg::Progress((i + 1) as f32 / total as f32));
+        }
+        p.send(Msg::Log(format!("\n완료! (성공: {ok}/{total})")));
+        p.send(Msg::Status(
+            format!("변환 완료 - 성공: {ok}/{total}"),
+            if ok == total { ST_OK } else { ST_WARN },
+        ));
+        p.send(Msg::Converting(false));
+    });
+}
+
+fn start_folder(ui: &AppWindow, p: Poster) {
+    if ui.get_converting() {
+        return;
+    }
+    let s = st();
+    let pending: Vec<String> =
+        s.folder.iter().filter(|r| r.status == ROW_PENDING).map(|r| r.path.to_string()).collect();
+    if pending.is_empty() {
+        let msg = if s.folder.row_count() > 0 {
+            "모든 폴더가 이미 변환되었습니다. 목록을 비우고 새 폴더를 추가하세요."
+        } else {
+            "변환할 폴더를 추가해주세요."
+        };
+        set_status(ui, msg, ST_WARN);
+        return;
+    }
+    let exts = selected_exts();
+    if exts.is_empty() {
+        set_status(ui, "변환할 확장자를 하나 이상 선택해주세요.", ST_WARN);
+        return;
+    }
+    let output = ui.get_folder_output().to_string();
+    let recursive = ui.get_include_subfolders();
+    ui.set_converting(true);
+    ui.set_progress(0.0);
+    std::thread::spawn(move || {
+        let opts = ConvertOptions::default();
+        let _ = python::bridge().setup(); // 엔진 확인 로그가 변환 로그보다 먼저 나오게
+        p.send(Msg::Status("일괄 변환 중...".into(), ST_BUSY));
+        p.send(Msg::Log(format!(
+            "\n{RULE}\n폴더 일괄 변환 시작 (총 {}개 폴더)\n{RULE}",
+            pending.len()
+        )));
+        let (mut all_ok, mut all_total) = (0usize, 0usize);
+        for folder in &pending {
+            let dir = PathBuf::from(folder);
+            if !dir.is_dir() {
+                p.send(Msg::FolderDone(folder.clone(), 0, 0));
+                continue;
+            }
+            p.send(Msg::Log(format!("\n[폴더] {}", truncate_path(folder, MAX_PATH_DISPLAY))));
+            let out_dir = if output.is_empty() { dir.clone() } else { PathBuf::from(&output) };
+            let files = collect_files(&dir, &exts, recursive);
+            if files.is_empty() {
+                p.send(Msg::FolderDone(folder.clone(), 0, 0));
+                p.send(Msg::Log("  파일 없음".into()));
+                continue;
+            }
+            all_total += files.len();
+            p.send(Msg::Log(format!("  {}개 파일 발견", files.len())));
+            let mut ok = 0;
+            for (i, f) in files.iter().enumerate() {
+                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                p.send(Msg::Log(format!("  변환 중: {name}")));
+                match convert_file(f, &out_dir, Some(&dir), recursive, &opts) {
+                    Ok(out) => {
+                        ok += 1;
+                        p.send(Msg::Log(format!("    ✓ {out}")));
+                    }
+                    Err(e) => p.send(Msg::Log(format!("    ✗ {name}: {e}"))),
+                }
+                p.send(Msg::Progress((i + 1) as f32 / files.len() as f32));
+            }
+            all_ok += ok;
+            p.send(Msg::FolderDone(folder.clone(), ok, files.len()));
+        }
+        p.send(Msg::Log(format!("\n전체 완료! (총 성공: {all_ok}/{all_total})")));
+        p.send(Msg::Status(
+            format!("일괄 변환 완료 - 성공: {all_ok}/{all_total}"),
+            if all_ok == all_total { ST_OK } else { ST_WARN },
+        ));
+        p.send(Msg::Converting(false));
+    });
+}
+
+// ── main ────────────────────────────────────────────────────
+
+fn main() -> Result<(), slint::PlatformError> {
+    let dnd_ok = choose_backend();
+    let ui = AppWindow::new()?;
+
+    let state = State {
+        single: Rc::new(VecModel::default()),
+        folder: Rc::new(VecModel::default()),
+        exts: Rc::new(VecModel::from(
+            SUPPORTED_EXTENSIONS
+                .iter()
+                .map(|e| ExtItem { name: (*e).into(), checked: true })
+                .collect::<Vec<_>>(),
+        )),
+        log: Rc::new(VecModel::default()),
+    };
+    ui.set_single_items(ModelRc::from(state.single.clone()));
+    ui.set_folder_items(ModelRc::from(state.folder.clone()));
+    ui.set_exts(ModelRc::from(state.exts.clone()));
+    ui.set_log_lines(ModelRc::from(state.log.clone()));
+    STATE.with(|s| s.set(state).ok().expect("상태 중복 초기화"));
+
+    let theme = ui.global::<Theme>();
+    theme.set_dark(detect_dark());
+    theme.set_mono_font(mono_font().into());
+    ui.set_version(format!("v{}", n2md_core::VERSION).into());
+    if !dnd_ok {
+        ui.set_dnd_ok(false);
+        ui.set_dnd_text("드래그 앤 드롭 미지원 (Wayland)".into());
+    }
+
+    let poster = Poster(ui.as_weak());
+
+    // 대화상자
+    {
+        let p = poster.clone();
+        ui.on_add_files(move || pick_files(p.clone()));
+        let p = poster.clone();
+        ui.on_add_folder(move || {
+            pick_folder(p.clone(), "변환할 문서들이 있는 폴더 선택", |d| Msg::AddFolders(vec![d]))
+        });
+        let p = poster.clone();
+        ui.on_browse_single_output(move || {
+            pick_folder(p.clone(), "마크다운을 저장할 폴더 선택", |d| {
+                Msg::SingleOutput(d.to_string_lossy().into_owned())
+            })
+        });
+        let p = poster.clone();
+        ui.on_browse_folder_output(move || {
+            pick_folder(p.clone(), "마크다운을 저장할 폴더 선택", |d| {
+                Msg::FolderOutput(d.to_string_lossy().into_owned())
+            })
+        });
+    }
+
+    // 목록 편집
+    let w = ui.as_weak();
+    ui.on_remove_single(move |path| remove_row(&w.unwrap(), &st().single, &path));
+    let w = ui.as_weak();
+    ui.on_remove_folder(move |path| remove_row(&w.unwrap(), &st().folder, &path));
+    let w = ui.as_weak();
+    ui.on_clear_single(move || {
+        st().single.clear();
+        refresh_counts(&w.unwrap());
+    });
+    let w = ui.as_weak();
+    ui.on_clear_folder(move || {
+        st().folder.clear();
+        refresh_counts(&w.unwrap());
+    });
+
+    // 확장자 선택
+    let set_exts = |w: Weak<AppWindow>, f: fn(usize, bool) -> bool| {
+        move || {
+            let exts = st().exts;
+            for i in 0..exts.row_count() {
+                let mut e = exts.row_data(i).unwrap();
+                e.checked = f(i, e.checked);
+                exts.set_row_data(i, e);
+            }
+            rescan_folders(&w.unwrap());
+        }
+    };
+    ui.on_select_all_exts(set_exts(ui.as_weak(), |_, _| true));
+    ui.on_deselect_all_exts(set_exts(ui.as_weak(), |_, _| false));
+    ui.on_invert_exts(set_exts(ui.as_weak(), |_, c| !c));
+    let w = ui.as_weak();
+    ui.on_toggle_ext(move |i| {
+        let exts = st().exts;
+        if let Some(mut e) = exts.row_data(i as usize) {
+            e.checked = !e.checked;
+            exts.set_row_data(i as usize, e);
+        }
+        rescan_folders(&w.unwrap());
+    });
+    let w = ui.as_weak();
+    ui.on_subfolders_toggled(move || rescan_folders(&w.unwrap()));
+
+    // 변환·로그
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_start_single(move || start_single(&w.unwrap(), p.clone()));
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_start_folder(move || start_folder(&w.unwrap(), p.clone()));
+    let w = ui.as_weak();
+    ui.on_clear_log(move || {
+        let ui = w.unwrap();
+        st().log.clear();
+        ui.set_progress(0.0);
+        set_status(&ui, "준비됨", ST_PLAIN);
+    });
+
+    // 파일 드롭 (winit 이벤트를 직접 받는다)
+    let w = ui.as_weak();
+    ui.window().on_winit_window_event(move |_win, ev| {
+        let Some(ui) = w.upgrade() else { return EventResult::Propagate };
+        match ev {
+            WindowEvent::HoveredFile(path) => {
+                debug(&format!("hovered {}", path.display()));
+                ui.set_drop_hover(true);
+            }
+            WindowEvent::HoveredFileCancelled => ui.set_drop_hover(false),
+            WindowEvent::DroppedFile(path) => {
+                debug(&format!("dropped {}", path.display()));
+                ui.set_drop_hover(false);
+                if ui.get_page() == 0 {
+                    add_single(&ui, vec![path.clone()]);
+                } else {
+                    add_folders(&ui, vec![path.clone()]);
+                }
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+
+    // 명령행 인자: 파일은 단일 목록, 폴더는 폴더 목록
+    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let (dirs, files): (Vec<_>, Vec<_>) = args.into_iter().partition(|p| p.is_dir());
+    if !files.is_empty() {
+        add_single(&ui, files);
+    }
+    if !dirs.is_empty() {
+        add_folders(&ui, dirs);
+        ui.set_page(1);
+    }
+    if std::env::var_os("N2MD_SUBFOLDERS").is_some() {
+        ui.set_include_subfolders(true);
+        rescan_folders(&ui);
+    }
+    if std::env::var("N2MD_PAGE").as_deref() == Ok("1") {
+        ui.set_page(1);
+    }
+    refresh_counts(&ui);
+
+    log(&ui, &format!("n2md v{} (Rust, Slint 1.19.1)", n2md_core::VERSION));
+    if !dnd_ok {
+        log(&ui, "Wayland 세션: 파일 드롭을 받지 못함 (N2MD_WAYLAND 해제 시 X11 로 실행)");
+    }
+    {
+        let p = poster.clone();
+        std::thread::spawn(move || match python::bridge().setup() {
+            Ok(s) => p.send(Msg::Log(format!("변환 엔진: Python 브리지 ({})", s.python.display()))),
+            Err(e) => {
+                p.send(Msg::Log(format!("변환 엔진 오류: {e}")));
+                p.send(Msg::Status(e, ST_ERR));
+            }
+        });
+    }
+
+    // 자동 변환 (검증용)
+    let auto = std::env::var("N2MD_AUTOSTART").unwrap_or_default();
+    let auto_timer = slint::Timer::default();
+    if !auto.is_empty() {
+        let (w, p) = (ui.as_weak(), poster.clone());
+        auto_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(800), move || {
+            let ui = w.unwrap();
+            if auto == "folder" {
+                start_folder(&ui, p.clone());
+            } else {
+                start_single(&ui, p.clone());
+            }
+        });
+    }
+
+    ui.run()
+}
