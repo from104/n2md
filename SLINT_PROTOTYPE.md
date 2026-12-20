@@ -29,7 +29,7 @@ venv-slint/bin/pyinstaller --noconfirm n2md-slint.spec   # dist/n2md-slint
 
 | 항목 | 결과 | 근거 |
 |---|---|---|
-| a) OS 파일 매니저 드래그앤드롭 | 실패 (X11·Wayland 모두) | 아래 「드래그앤드롭 시험」 참고 |
+| a) OS 파일 매니저 드래그앤드롭 | Python: 실패. Rust: X11 성공, Wayland 실패 | 아래 「드래그앤드롭 시험」 참고 |
 | b) 한글 텍스트·경로 | 성공 | `한글 폴더/문서 모음/한글 문서.hwpx` 등 한글 경로를 읽고 쓰기 정상. UI 한글 렌더링 정상(Noto Sans KR) |
 | c) 샘플 변환 | 성공 4/4 | hwpx 2개, docx, pdf. 변환은 백그라운드 스레드, 결과는 `invoke_from_event_loop` 로 UI 에 반영 |
 | d) PyInstaller 단일 실행 파일 | 성공 | `dist/n2md-slint` 115MB. `slint.abi3.so` 와 `ui/main.slint` 포함. 실행 파일로 한글 경로 3개 변환 확인 |
@@ -54,7 +54,14 @@ ydotool(uinput, 실제 커널 입력)로 GTK3 드래그 소스에서 한글 경�
 - slint 1.19.1 Rust 는 winit 0.30.13 을 쓰고, `on_winit_window_event` 로 `DroppedFile` 을 받을 수 있게 빌드된다(앱 작성·빌드 완료).
 - winit 0.30.13 소스상 `DroppedFile` 은 X11·Windows·macOS 에서만 나온다. Wayland 백엔드에는 드래그앤드롭이 없다.
 - Python 판 X11 시험에서 winit 이 실제로 `text/uri-list` 를 가져간 것과 합치면, Rust 판은 X11·Windows 에서 드롭을 받을 가능성이 높다. Wayland 네이티브에서는 받지 못한다.
-- GUI 드롭 시험은 시험 도중 화면이 잠겨 끝내지 못했다. 잠금이 풀린 상태에서 `rust-dnd-test` 를 X11 로 띄워 다시 시험해야 한다.
+- 실측(2026-12-20, ydotool + GTK3 소스, 한글 경로 `한글 폴더/문서 모음/한글 문서.hwpx`):
+
+| 실행 방식 | 결과 |
+|---|---|
+| X11 (Xwayland, `WAYLAND_DISPLAY=`) | 성공. `HoveredFile` → `DroppedFile` 순서로 한글 경로가 그대로 들어옴 (`docs/screenshots/rust-dnd-x11.png`) |
+| Wayland 네이티브 | 실패. 이벤트 0건, 소스에 데이터 요청도 없음 (winit 0.30 Wayland 미구현과 일치) |
+
+- 결론: Rust+Slint 로 재작성하면 리눅스에서는 X11 백엔드로 띄워 드롭을 받는다. Windows 는 winit OLE drop handler 로 지원되며 실측은 남았다.
 
 ## 발견한 문제와 대응
 
