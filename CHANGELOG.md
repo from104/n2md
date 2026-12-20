@@ -1,10 +1,29 @@
 # 변경 이력
 
-이 프로젝트의 주요 변경 사항을 기록합니다.
+주요 변경 사항 기록. 형식은 Keep a Changelog, 버전은 Semantic Versioning 을 따른다.
 
-형식은 [Keep a Changelog]를 기반으로 하며, [Semantic Versioning]을 따릅니다.
+## [Rust 0.1.0] 미출시
 
-## [0.1.0] 2026-04-05
+Rust+Slint 로 다시 만든 판. Python 판과 같은 저장소의 `rust/` 에 있다.
+
+### 추가
+
+- Rust 워크스페이스(`n2md-core`, `n2md-gui`, `n2md-cli`)와 Slint GUI: 단일 파일·폴더 일괄·정보 페이지, 진행 로그, 상태바, 다크·라이트 테마, 파일 끌어 놓기(X11·Windows, Wayland 세션은 Xwayland 로 시작)
+- Python 없이 전 형식 변환: HWP·HWPX(rhwp), DOCX·PPTX·XLSX·XLS·CSV·EPUB·HTML·TXT·URL(markitdown-core), ODT·RTF(자체 파서), PDF(unpdf, 글자 적은 쪽 OCR, 그림 내보내기), 이미지 OCR(tesseract 실행 파일)
+- LLM 다듬기 백엔드 세 가지: 로컬 OpenAI 호환 서버, Gemini, 내장 llama.cpp 엔진. 조각 나누기, 표·그림 제외, 낱말·링크 검사로 원문 보존
+- GUI "LLM 으로 다듬기" 카드와 설정 파일(API 키는 저장하지 않음)
+- 내장 엔진 모델 받기: GUI 단추, `n2md model-download`. 받기 전 크기·약관 확인, 이어받기, sha256 검증, 디스크 여유 확인, 취소
+- Vulkan GPU 가속. Vulkan 장치가 없으면 CPU 로 동작
+- 패키징: AppImage 스크립트(Vulkan 로더 예비본 포함), Flatpak 매니페스트, 릴리스 CI(Linux AppImage, Windows zip)
+- 라이선스 표기: `THIRD_PARTY_LICENSES.html`, Slint 원문, 정보 화면의 AboutSlint·llama.cpp·Gemma 고지
+- 문서: 최상위 README 를 Rust 판 중심으로 재작성, `docs/architecture.md`·`building.md`·`testing.md`, 실측 비교 `rust/COMPARE.md`
+
+### 변경
+
+- 배포판을 GPU(Vulkan) 내장 엔진판 하나로 통일
+- 조사 문서 `SLINT_PROTOTYPE.md`·`GUI_FRAMEWORK_RESEARCH.md` 를 `docs/history/` 로 이동
+
+## [0.1.0] 2026-04-05 (Python 판)
 
 ### 추가
 

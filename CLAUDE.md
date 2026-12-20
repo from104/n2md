@@ -2,79 +2,52 @@
 
 ## 프로젝트 개요
 
-**n2md (Nothing to Markdown)** — 다양한 문서 포맷을 Markdown으로 변환하는 도구.
-HWP, PDF, DOCX, PPTX, XLSX, EPUB, HTML, ODT, RTF, 이미지 등을 지원한다.
-GUI(customtkinter)와 CLI(Typer) 두 가지 인터페이스를 제공한다.
+**n2md (Nothing to Markdown)**: HWP·HWPX·PDF·DOCX·PPTX·XLSX·XLS·CSV·EPUB·HTML·ODT·RTF·TXT·이미지·URL 을 Markdown 으로 바꾸는 도구.
+주 개발 대상은 `rust/` 의 Rust+Slint 판이다. 저장소 최상위의 Python 판(`main.py`, `gui_qt.py`, `converters/`)은 레거시로 남겨 두고 새 기능을 넣지 않는다.
 
-## 아키텍처
+## 구조
 
 ```
-main.py              # CLI 진입점 (Typer). get_converter(), llm_polish()
-gui.py               # GUI 진입점 (customtkinter + tkinterdnd2 드래그앤드롭)
-run.py               # 크로스플랫폼 런처 (venv 자동 생성, gui/convert/test 명령)
-build.py             # PyInstaller 빌드 스크립트 (Windows 단일 exe)
-converters/          # 변환 엔진 모듈
-  base.py            # BaseConverter ABC — convert(file_path) -> str
-  hwp.py             # HWP 5.0+ 순수 파이썬 파싱 (olefile + zlib)
-  hwpx.py            # HWPX 파싱
-  pdf.py             # PyMuPDF4LLM + Tesseract OCR fallback
-  docx.py            # Mammoth + markdownify
-  pptx.py            # python-pptx
-  excel.py           # Pandas + tabulate
-  ebook.py           # EbookLib
-  web.py             # BeautifulSoup4 + markdownify
-  odf.py             # odfpy
-  rtf.py             # striprtf
-  image.py           # Tesseract OCR (CJK 자동 감지)
-tests/               # pytest 테스트
-  conftest.py        # 공통 fixtures
-  test_cli.py        # CLI 명령어 테스트
-  test_converters.py # 컨버터 단위 테스트
-  test_runner.py     # 통합 테스트
-  generate_samples.py # 테스트 샘플 생성
-sample_files/        # 테스트용 샘플 파일들
+rust/                       Cargo 워크스페이스
+  n2md-core/src/lib.rs      Converter trait, get_converter, convert_file, collect_files, ConvertOptions
+  n2md-core/src/convert/    hwp, markitdown, odt, rtf, pdf, ocr, llm(다듬기), embedded(내장 엔진·모델 받기)
+  n2md-core/src/python.rs   Python 브리지 (N2MD_PY_FALLBACK=1 일 때만)
+  n2md-core/examples/compare.rs   Python 판과 결과 비교
+  n2md-gui/src/main.rs      GUI 상태·이벤트, ui/app.slint 화면
+  n2md-cli/src/main.rs      convert, model-download
+  packaging/                AppImage 스크립트, Flatpak, 데스크톱 항목, Slint 라이선스 원문
+  COMPARE.md                Python 판 비교, LLM·OCR 실측
+docs/                       architecture.md, building.md, testing.md, history/, screenshots/
+.github/workflows/rust-release.yml   Linux AppImage·Windows zip (GPU 판)
 ```
 
-## 개발 환경
+자세한 내용은 `docs/architecture.md`.
 
-- **Python 3.x** + venv (`venv/` 디렉토리)
-- 의존성: `pip install -r requirements.txt`
-- OCR 사용 시: Tesseract 설치 필요 (`tesseract-ocr`, `tesseract-ocr-kor`)
-- LLM 폴리싱: `GEMINI_API_KEY` 환경변수 설정
-
-## 주요 명령어
+## 명령
 
 ```bash
-# GUI 실행
-python gui.py
-
-# CLI 변환
-python main.py convert <파일경로> [--output <출력경로>] [--model <모델명>]
-
-# 런처 사용
-python run.py gui          # GUI
-python run.py convert ...  # CLI
-python run.py test         # 테스트
-
-# 테스트
-python -m pytest tests/ -v
-python -m pytest tests/ --cov=. --cov-report=html
-
-# 빌드 (Windows exe)
-python build.py
+cd rust
+cargo build --release
+cargo test
+cargo clippy --all-targets        # 경고 0 유지
+cargo fmt
+target/release/n2md convert <파일> [--output <출력>] [--model embedded|local|gemini-…|<경로>.gguf]
+target/release/n2md-gui
 ```
 
-## 코딩 컨벤션
+배포판은 `--features n2md-gui/embedded-llm-vulkan,n2md-cli/embedded-llm-vulkan` 이고 SPIRV-Headers 가 필요하다(`docs/building.md`).
 
-- 새 포맷 추가 시: `BaseConverter`를 상속하고 `convert(file_path) -> str` 구현
-- 새 컨버터는 `converters/__init__.py`의 `__all__`에 등록
-- `main.py`의 `get_converter()` 함수에 확장자 매핑 추가
-- 한국어 주석/메시지 사용
-- 라이선스: MIT (AGPL 의존성 주의: pyhwp, pymupdf, ebooklib)
+## 코딩 규칙
+
+- 새 형식: `n2md-core/src/convert/` 에 `Converter` 구현을 두고 `get_converter` 에 확장자를 잇는다. GUI 에서 고를 수 있게 하려면 `SUPPORTED_EXTENSIONS` 에도 넣는다. 통합 테스트(`n2md-core/tests/`)에 형식별 시험을 더한다.
+- 의존성은 MIT·Apache 계열 등 허용적 라이선스만 쓴다(AGPL·GPL 금지, MuPDF 금지). 바꾸면 `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.html`.
+- 주석·메시지·문서는 한국어, "~다"체 또는 명사형 종결.
+- API 키는 환경변수로만 받고 파일·로그에 쓰지 않는다.
+- 화면을 바꾸면 `docs/screenshots/` 의 해당 스크린샷을 다시 찍는다(`N2MD_PAGE`, `N2MD_AUTOSTART` 로 상태를 만든다, `docs/testing.md`).
 
 ## 주의사항
 
-- HWP 파서는 외부 의존성 없이 바이너리를 직접 파싱한다 — 한컴오피스 불필요
-- PDF 변환 시 텍스트가 적으면 자동으로 OCR fallback 수행
-- GUI는 Windows/Linux 다크/라이트 테마 자동 감지
-- `gui.py`에서 `main.py`의 `get_converter`를 import하여 사용
+- 다듬기는 낱말을 바꾸지 않는 서식 정리만 한다. 결과 검사(`same_words`, `same_links`)를 약하게 만들지 않는다.
+- 내장 엔진 스레드를 논리 코어 전부로 두면 크게 느려진다(기본 절반, 최대 8).
+- Linux Wayland 세션은 끌어 놓기 때문에 Xwayland 로 띄운다.
+- 저장소의 `venv/` 는 시스템 Python 변경으로 깨져 있고 비교·브리지는 `.venv/` 를 쓴다. 둘 다 지우거나 고치지 않는다.

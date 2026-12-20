@@ -1,186 +1,160 @@
 # n2md — Nothing to Markdown
 
-> **"쓸 만한 변환기가 하나도 없다."**
->
-> HWP 변환? 유료 아니면 반쪽짜리. PDF 변환? 광고 도배 사이트뿐.
-> 다중 파일 일괄 변환? 그런 건 존재하지 않았다.
-> 찾다, 찾다, 빡쳐서 직접 만들었다. **발로.**
->
-> **n**othing — 쓸 만한 게 아무것도 없으니까.
-> **2md** — 그래서 직접 Markdown으로 만든다.
+HWP·HWPX·PDF·Office·전자책·웹 문서와 이미지를 Markdown 으로 바꾸는 도구. Rust 와 Slint 로 만든 GUI(`n2md-gui`)와 CLI(`n2md`)를 제공한다. 한컴오피스·Python 없이 동작하고 원하면 내장 LLM 으로 결과의 Markdown 서식을 다듬는다.
 
-이 프로젝트는 **발로 하는 바이브 코딩**으로 만들어졌다.
-비유가 아니다. 개발자는 실제로 발로 마우스를 조작하며 AI와 대화하고, 코드를 리뷰하고, 빌드를 돌린다.
-손이 자유롭지 않아도 코딩은 멈출 수 없으니까. 빡침은 신체적 한계도 뛰어넘는다.
+![폴더 일괄 변환](docs/screenshots/rust-stage3-folder.png)
 
----
+## 지원 형식
 
-## n2md가 해결하는 문제
+| 형식 | 확장자 | 방식 |
+|---|---|---|
+| 한글 | `.hwp` `.hwpx` | rhwp 로 직접 파싱. 쪽마다 되풀이되는 머리글·쪽 번호 제거 |
+| PDF | `.pdf` | unpdf 로 글자 추출. 쪽당 글자가 20자 미만이면 그 쪽을 300dpi 로 그려 OCR. 안의 그림은 `<이름>_images/` 로 저장하고 링크 |
+| Office | `.docx` `.pptx` `.xlsx` `.xls` `.csv` | markitdown-core |
+| 전자책·웹 | `.epub` `.html` `.htm`, URL | markitdown-core, URL 은 받아서 HTML 로 변환 |
+| 오픈문서·RTF | `.odt` `.rtf` | 자체 파서 |
+| 이미지 | `.png` `.jpg` `.jpeg` (CLI 는 `.tiff` `.bmp` 도) | tesseract OCR (설치 필요) |
+| 텍스트 | `.txt` | CLI 만. GUI 확장자 목록에는 없다 |
 
-세상에는 수많은 문서 변환 도구가 있지만, 막상 쓰려고 하면 하나같이 빡치는 요소 투성이다:
-
-- **HWP/HWPX**: 한국에서 가장 많이 쓰이는 포맷인데, 제대로 된 오픈소스 변환기가 없다
-- **PDF 변환 사이트**: 검색하면 전부 광고 폭탄, 파일 크기 제한, 회원가입 강요
-- **다중 파일 변환**: 폴더 안의 수십 개 파일을 한 번에? 그런 도구는 없었다
-- **스캔된 PDF**: 이미지로만 된 PDF는 텍스트 추출 자체가 안 되는 도구가 대부분
-- **LLM 활용**: RAG 시스템에 넣으려면 깨끗한 Markdown이 필요한데, 기존 도구의 출력은 쓰레기
-
-n2md는 이 모든 불만을 하나의 도구로 해결한다.
-
----
-
-## 지원 포맷
-
-| 카테고리 | 확장자 | 변환 엔진 | 비고 |
-| :--- | :--- | :--- | :--- |
-| **한글** | `.hwp`, `.hwpx` | n2md Pure Engine | 외부 의존성 없이 바이너리 직접 파싱 |
-| **PDF** | `.pdf` | PyMuPDF4LLM + Tesseract OCR | 텍스트 PDF는 구조 보존, 스캔 PDF는 OCR 자동 fallback |
-| **Office** | `.docx`, `.pptx` | Mammoth, python-pptx | 제목/목록 등 의미 구조 중심 변환 |
-| **Data** | `.xlsx`, `.xls`, `.csv` | Pandas + tabulate | Markdown 표 자동 생성 |
-| **Ebook** | `.epub` | EbookLib | 챕터 구조 보존 |
-| **Web** | `.html`, `.htm`, `URL` | BeautifulSoup4 + markdownify | 불필요 태그 제거, 본문 자동 추출 |
-| **Image** | `.png`, `.jpg`, `.jpeg`, `.bmp`, `.tiff` | Tesseract OCR | CJK(한/중/일) 자동 감지 |
-| **기타** | `.odt`, `.rtf` | odfpy, striprtf | ODF 및 RTF 문서 지원 |
-
----
-
-## 주요 특징
-
-- **HWP 5.0+ 순수 파이썬 파싱** — `olefile` + `zlib`로 바이너리를 직접 디코딩. 한컴오피스 설치 불필요
-- **스캔 PDF OCR 자동 감지** — 텍스트가 거의 없는 PDF를 자동 판별하여 페이지별 300 DPI OCR 수행
-- **CJK 언어 자동 감지** — 설치된 Tesseract 언어팩을 자동 탐지하여 한국어/중국어/일본어 OCR 지원
-- **GUI 드래그 앤 드롭** — 파일이든 폴더든 끌어다 놓으면 끝. 파일을 놓으면 상위 폴더 자동 추가
-- **폴더 일괄 변환** — 수백 개 파일도 한 번에. 확장자 필터, 하위 폴더 재귀 탐색, 폴더 구조 보존
-- **LLM/RAG 최적화 출력** — `pymupdf4llm` 기반으로 대형 언어 모델이 이해하기 좋은 구조의 Markdown 생성
-- **LLM Polishing** — Gemini API를 통한 변환 결과 후처리 (CLI: `--model` 옵션)
-- **시스템 테마 자동 감지** — Windows/Linux 다크/라이트 모드 자동 적용
-
----
+형식별 품질과 Python 판 비교는 [rust/COMPARE.md](rust/COMPARE.md).
 
 ## 설치
 
-```bash
-git clone https://github.com/your-repo/n2md.git
-cd n2md
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-```
+배포판은 GPU(Vulkan) 내장 엔진판 하나다. GPU 가 없거나 Vulkan 을 쓸 수 없으면 CPU 로 돈다. 다듬기 모델은 배포 파일에 없고 앱에서 받는다.
 
-### OCR 사용 시 (선택)
+| 대상 | 파일 | 설치 |
+|---|---|---|
+| Linux x86_64 | `n2md-<버전>-x86_64.AppImage` (약 46MB) | `chmod +x n2md-*.AppImage` 후 실행. 인자 없이 실행하면 GUI, `convert`·`model-download` 를 붙이면 CLI |
+| Windows x64 | `n2md-<버전>-windows-x86_64.zip` | 압축을 풀고 `n2md-gui.exe` 실행. 같은 폴더의 `n2md.exe` 가 CLI, `vulkan-1.dll` 은 GPU 드라이버가 없는 PC 용 Vulkan 로더 |
+| Flatpak | `rust/packaging/io.github.from104.n2md.yml` | 매니페스트만 있다. 빌드는 아직 시험하지 않았다 |
 
-이미지 변환 및 스캔 PDF OCR을 사용하려면 Tesseract 설치가 필요하다.
+배포 파일은 GitHub 릴리스(태그 `rust-v*`)와 Actions 산출물로 나온다. 직접 빌드하는 방법은 [docs/building.md](docs/building.md).
 
-```bash
-# Ubuntu
-sudo apt-get install tesseract-ocr tesseract-ocr-kor
+### 시스템 요구사항
 
-# macOS
-brew install tesseract tesseract-lang
-
-# Windows — UB Mannheim 인스톨러 사용
-# https://github.com/UB-Mannheim/tesseract/wiki
-```
-
-CJK 언어팩은 `~/tessdata/` 디렉토리에 `.traineddata` 파일을 넣으면 자동 인식된다.
-
----
+| 용도 | 최소 | 비고 |
+|---|---|---|
+| 변환만 | x86_64 Linux(CI 빌드는 glibc 2.35 이상) 또는 Windows 10 이상 | Linux 는 X11 또는 Xwayland 필요 |
+| 내장 엔진 다듬기 | RAM 4GB, 4코어, 디스크 2.6GB(모델) | 모델이 메모리를 2.7~3.1GB 쓴다. 4스레드 CPU 로 시험 문서 8개(17조각) 67초 |
+| GPU 가속 (선택) | Vulkan 1.2 이상을 지원하는 GPU 와 드라이버 | 같은 문서 8개 22~24초(RTX 5060 Ti) |
 
 ## 사용법
 
-### GUI 모드
+### GUI
+
+- **단일 파일**: "파일 추가" 또는 끌어 놓기로 파일을 모아 "변환 시작". 결과는 원본 옆(또는 "저장 폴더")에 `<이름>.md` 로 저장한다. 이름이 겹치면 `<이름> (1).md` 처럼 번호를 붙인다(CLI 는 출력 파일을 덮어쓴다).
+- **폴더 일괄**: 폴더를 넣고 확장자와 "하위 폴더 포함"을 골라 한꺼번에 변환한다.
+- **진행 상황**: 진행 막대와 로그, 상태바에 결과와 경고를 표시한다.
+- **정보**: 버전, 라이선스, 함께 배포하는 라이브러리와 모델의 라이선스.
+- 테마는 시스템 설정(다크·라이트)을 따른다.
+
+### CLI
 
 ```bash
-python gui.py
+n2md convert <입력 파일 또는 URL> [--output <출력.md>] [--model <모델>]
+n2md model-download [--yes]
+n2md --help | --version
 ```
 
-- **단일 파일 탭**: 파일을 드래그 앤 드롭하거나 추가 버튼으로 선택
-- **폴더 일괄 탭**: 폴더 단위로 변환. 확장자 필터링, 하위 폴더 탐색 지원
-- 파일을 폴더 탭에 드롭하면 상위 폴더가 자동으로 추가됨
+| 명령·옵션 | 뜻 |
+|---|---|
+| `convert <입력>` | 파일 또는 URL 하나를 변환. 기본 출력은 `<입력 이름>.md` (URL 은 주소에서 이름을 만든다) |
+| `--output <파일>` | 출력 Markdown 파일 |
+| `--model <모델>` | 변환 뒤 LLM 으로 다듬는다. 값은 아래 "LLM 다듬기" |
+| `model-download` | 내장 엔진용 모델을 받는다. `--yes` 면 확인을 묻지 않는다 |
 
-### CLI 모드
+## LLM 다듬기
+
+변환 결과의 Markdown 서식(제목 표시, 목록, 줄바꿈)만 고친다. 낱말을 바꾸거나 더하고 빼지 않도록 지시하고 결과의 낱말이 원문과 다르거나 링크가 빠진 조각은 원문을 그대로 쓴다. 표와 그림 덩어리는 모델에 보내지 않는다. 실패하면 경고를 내고 다듬지 않은 결과를 저장한다.
+
+GUI 에서는 단일 파일·폴더 일괄 페이지의 "LLM 으로 다듬기" 카드에서 켜고 백엔드를 고른다. 설정은 `~/.config/n2md/settings.json`(Windows `%APPDATA%\n2md\settings.json`)에 저장한다. API 키는 저장하지 않는다.
+
+| 백엔드 | CLI `--model` | 설명 |
+|---|---|---|
+| 내장 엔진 | `embedded`, 또는 `.gguf` 파일 경로 | 앱 안의 llama.cpp 로 GGUF 모델을 직접 돌린다. 서버가 필요 없다 |
+| 로컬 서버 | `local`, 또는 서버의 모델 이름 | OpenAI 호환 `/v1/chat/completions` (Ollama, LM Studio, llama.cpp `llama-server`) |
+| Gemini | `gemini-` 로 시작하는 이름 (예: `gemini-2.5-flash`) | `GEMINI_API_KEY` 환경변수 필요 |
+
+![LLM 다듬기 카드, 내장 엔진](docs/screenshots/rust-llm-embedded.png)
+
+### 모델 받기 (내장 엔진)
+
+GUI 내장 엔진 행의 "모델 받기" 단추 또는 `n2md model-download` 로 Gemma 4 E2B Q3_K_M(2.54GB, Apache-2.0, Hugging Face `unsloth/gemma-4-E2B-it-GGUF`)을 받는다.
+
+- 받기 전에 크기, 저장 위치, 남은 공간, 라이선스와 Gemma 4 이용 약관 링크를 보여 주고 확인을 받는다.
+- 저장 위치: `~/.local/share/n2md/models` (`XDG_DATA_HOME` 따름), Windows `%LOCALAPPDATA%\n2md\models`.
+- 끊기거나 취소하면 `.part` 파일을 남겨 다음에 이어받는다. 다 받으면 sha256 을 저장소 값과 맞춰 보고 다르면 지운다.
+- 같은 파일이 받는 곳이나 LM Studio 모델 폴더에 있으면 받지 않는다.
+
+![모델 받기 확인](docs/screenshots/rust-model-ask.png)
+
+내장 엔진은 모델 파일을 `N2MD_LLM_GGUF`, 받는 곳, `~/.cache/lm-studio/models`, `~/.lmstudio/models` 순으로 찾는다. 저사양 PC 용 모델 비교는 [rust/COMPARE.md](rust/COMPARE.md) 의 "저사양 PC 용 모델 비교".
+
+### 환경변수
+
+| 이름 | 뜻 | 기본값 |
+|---|---|---|
+| `GEMINI_API_KEY` | Gemini 키 | 없음 |
+| `N2MD_LLM_URL` | 로컬 서버 주소 | `http://localhost:11434/v1` |
+| `N2MD_LLM_MODEL` | `--model local` 일 때 보낼 모델 이름 | `gemma4:e2b` |
+| `N2MD_LLM_API_KEY` | 로컬 서버 키 (선택) | 없음 |
+| `N2MD_LLM_CHUNK` | 한 번에 보낼 글자 수 | 2500 |
+| `N2MD_LLM_GGUF` | 내장 엔진 모델 파일 | 자동 찾기 |
+| `N2MD_LLM_THREADS` | 내장 엔진 CPU 스레드 | 논리 코어의 절반, 최대 8 |
+| `N2MD_LLM_GPU_LAYERS` | 내장 엔진이 GPU 에 올릴 층 수 | GPU판 999(전부), `0` 이면 CPU 만 |
+| `N2MD_TESSERACT` | tesseract 실행 파일 | `PATH`, Windows 기본 설치 경로 |
+| `N2MD_WAYLAND` | `1` 이면 Wayland 로 띄움 (끌어 놓기 안 됨) | 끔 |
+
+## OCR (선택)
+
+이미지와 스캔 PDF 는 시스템 tesseract 를 부른다. 없으면 변환 결과에 설치 안내를 쓰고 나머지 형식은 그대로 동작한다. 설치된 언어 팩을 모두 쓴다.
 
 ```bash
-# 기본 변환
-python main.py convert document.pdf
-
-# 출력 경로 지정
-python main.py convert report.hwp --output result.md
-
-# 웹페이지 변환
-python main.py convert https://example.com --output page.md
-
-# LLM 폴리싱 적용
-python main.py convert scan.pdf --model gemini-1.5-flash
+# Debian·Ubuntu
+sudo apt install tesseract-ocr tesseract-ocr-kor
+# Fedora
+sudo dnf install tesseract tesseract-langpack-kor
 ```
 
----
+Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wiki)을 설치하고 언어에서 Korean 을 고른다. `C:\Program Files\Tesseract-OCR` 는 자동으로 찾는다.
 
-## 개발 여정
+## 알려진 제한
 
-이 프로젝트는 **"쓸 만한 게 없다"** 는 분노에서 시작했다.
-그리고 그 분노는 발끝에서 코드가 되었다 — 문자 그대로.
-
-1. **HWP의 벽** — 한글 파일을 Markdown으로 바꾸고 싶었다. 검색하면 나오는 건 유료 서비스, 반쪽짜리 라이브러리, 아니면 한컴오피스를 설치해야 하는 도구뿐이었다. 결국 `olefile`로 HWP 5.0 바이너리 스펙을 직접 파싱하는 엔진을 만들었다.
-
-2. **PDF 광고 지옥** — PDF를 텍스트로 바꾸려고 검색하면, 상위 결과는 전부 광고로 도배된 온라인 변환 사이트였다. 파일 크기 제한, 회원가입, 워터마크... `pymupdf4llm`을 발견하고 나서야 제대로 된 변환이 가능해졌다.
-
-3. **다중 파일의 부재** — 폴더 안에 HWP 30개, PDF 50개가 있는데 하나씩 변환하라고? 일괄 변환을 지원하는 무료 도구는 찾을 수 없었다. 드래그 앤 드롭으로 폴더를 던지면 알아서 처리하는 GUI를 직접 만들었다.
-
-4. **스캔 PDF의 함정** — 텍스트 PDF는 해결했는데, 스캔된 문서는 이미지만 들어있어서 텍스트 추출이 안 됐다. Tesseract OCR을 연동하여 텍스트가 부족한 PDF를 자동으로 감지하고 페이지별 OCR fallback을 구현했다.
-
-5. **CJK 언어 장벽** — OCR을 넣었더니 한국어가 깨졌다. Tesseract에 한국어/중국어/일본어 언어팩을 설치하고, 설치된 언어를 자동 감지하여 모두 활용하는 로직을 추가했다.
-
-> 결국 **"없으니까 만든다"** — 이것이 n2md의 이름이자 존재 이유다.
-> 손이 안 되면 발로. 발도 안 되면 AI한테 시키면 된다. 멈출 이유가 없다.
-
----
-
-## 기술 스택
-
-| 영역 | 기술 |
-| :--- | :--- |
-| CLI | Typer + Rich |
-| GUI | customtkinter + tkinterdnd2 |
-| HWP 파싱 | olefile + zlib (순수 파이썬) |
-| PDF | PyMuPDF + PyMuPDF4LLM |
-| OCR | Tesseract + pytesseract + Pillow |
-| Office | Mammoth (DOCX), python-pptx (PPTX) |
-| Data | Pandas + tabulate |
-| Web | BeautifulSoup4 + markdownify |
-| LLM | Google Generative AI (Gemini) |
-
----
-
-## 테스트
-
-```bash
-# 전체 테스트
-python -m pytest tests/ -v
-
-# 커버리지 포함
-python -m pytest tests/ --cov=. --cov-report=html
-```
-
-```
-tests/
-├── conftest.py           # 공통 fixtures
-├── test_cli.py           # CLI 명령어 및 포맷 감지 테스트
-├── test_converters.py    # 개별 컨버터 단위 테스트
-├── test_runner.py        # 전체 포맷 통합 테스트
-└── generate_samples.py   # 테스트용 샘플 파일 생성
-```
-
----
+- Linux Wayland 세션에서는 끌어 놓기를 받기 위해 X11(Xwayland)로 띄운다. winit 0.30 이 Wayland 끌어 놓기를 지원하지 않기 때문이다. `N2MD_WAYLAND=1` 이면 Wayland 로 띄우고 끌어 놓기는 쓸 수 없다.
+- Windows 판은 CI 에서 빌드하며 실제 Windows PC 에서는 아직 실행해 보지 않았다. Flatpak 도 빌드 시험 전이다. macOS 판은 없다.
+- 로컬 서버 백엔드는 LM Studio 로 시험했다. Ollama 기본값(`gemma4:e2b`)은 실제 Ollama 로 시험하지 않았다.
+- 표가 많은 문서는 표를 다듬지 않으므로 표 서식은 변환기 결과 그대로다.
+- 내장 엔진은 GPU 의 첫 실행에서 셰이더를 준비하느라 오래 걸릴 수 있다.
 
 ## 라이선스
 
-MIT License
+n2md 는 MIT 라이선스다. 함께 배포하는 구성 요소:
 
-일부 의존 라이브러리는 AGPL 라이선스 (pyhwp, pymupdf, ebooklib)를 따른다.
-n2md 자체는 MIT이며, 오픈소스 배포 시 AGPL 의존성의 소스 공개 의무가 적용된다.
+- Slint: Royalty-free Desktop, Mobile, and Web Applications License 2.0. GUI "정보" 화면에 `AboutSlint` 를 표시한다. 원문 [rust/packaging/LICENSE-Slint-Royalty-free-2.0.md](rust/packaging/LICENSE-Slint-Royalty-free-2.0.md).
+- 크레이트 라이선스 목록: [rust/THIRD_PARTY_LICENSES.html](rust/THIRD_PARTY_LICENSES.html). rhwp 의 JPEG 코드는 IJG 조건을 따른다(this software is based in part on the work of the Independent JPEG Group).
+- 내장 엔진: llama.cpp (MIT). Windows 묶음의 `vulkan-1.dll`: Khronos Vulkan 로더(Apache-2.0).
+- 다듬기 모델(받은 경우): Google Gemma 4 E2B, Apache-2.0, [Gemma 4 이용 약관](https://ai.google.dev/gemma/docs/gemma_4_license).
+- tesseract 는 함께 배포하지 않는다(Flatpak 매니페스트만 포함, Apache-2.0).
 
----
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
 
-**Developed by Gi-hyeon (Father of Young-mi)**
-*Built with feet, fury, and vibe coding.*
+## 개발 문서
+
+- [docs/architecture.md](docs/architecture.md): 크레이트 구조, 변환기, LLM 다듬기 내부
+- [docs/building.md](docs/building.md): 빌드, 기능 플래그, Vulkan, 패키징, 릴리스
+- [docs/testing.md](docs/testing.md): 테스트, Python 판 비교, 검증용 환경변수
+- [rust/COMPARE.md](rust/COMPARE.md): Python 판과의 결과·속도 비교, LLM·OCR 실측
+- [docs/history/](docs/history/): GUI 프레임워크 조사, Slint 시제품 기록
+
+## 레거시: Python 판
+
+처음 판은 Python(customtkinter·PySide6 GUI, Typer CLI)이었고 저장소에 남아 있다. 새 기능은 Rust 판에만 넣는다.
+
+```bash
+pip install -r requirements.txt
+python main.py convert <파일> [--output <출력>] [--model <모델>]
+python gui_qt.py
+python -m pytest tests/ -v
+```
+
+Python 판은 PyMuPDF·EbookLib 등 AGPL 의존성을 쓴다. Rust 판은 MIT·Apache 계열 라이선스만 쓴다.

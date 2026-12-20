@@ -1,13 +1,17 @@
 # Rust 판 배포 파일 빌드: Linux AppImage, Windows exe (zip)
 # 배포판은 GPU(Vulkan) 내장 엔진판 하나다. GPU 가 없으면 CPU 로 돈다.
 # Vulkan 빌드에는 Vulkan SDK(헤더·로더·glslc)와 SPIRV-Headers(cmake 설정 포함)가 필요하다.
-# 태그 rust-v* 를 올리거나 수동 실행하면 돈다. 결과는 Actions 산출물로 남고, 태그면 릴리스에 붙는다.
+# 태그 rust-v* 를 올리거나 수동 실행하거나 rust/ 를 바꾼 PR 에서 돈다. 결과는 Actions 산출물로 남고, 태그면 릴리스에 붙는다.
 name: rust-release
 
 on:
   push:
     tags: ["rust-v*"]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-release.yml"
 
 permissions:
   contents: write

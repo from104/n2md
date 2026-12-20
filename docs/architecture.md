@@ -1,0 +1,106 @@
+# 아키텍처
+
+Rust 워크스페이스 `rust/` 는 크레이트 세 개로 나뉜다.
+
+| 크레이트 | 바이너리 | 내용 |
+|---|---|---|
+| `n2md-core` | (라이브러리) | 변환기, 확장자 매핑, 저장 위치 처리, LLM 다듬기, 내장 엔진, 모델 받기 |
+| `n2md-gui` | `n2md-gui` | Slint GUI. `src/main.rs`(상태·이벤트), `ui/app.slint`(화면) |
+| `n2md-cli` | `n2md` | clap CLI. `convert`, `model-download` |
+
+GUI 와 CLI 는 변환 로직을 갖지 않고 `n2md-core` 만 부른다.
+
+## n2md-core
+
+### 변환기
+
+```rust
+pub trait Converter: Send + Sync {
+    fn name(&self) -> &str;
+    fn convert(&self, input: &str, opts: &ConvertOptions) -> Result<String>;
+}
+```
+
+- `get_converter(ext)`: 소문자 확장자(`.pdf` 등)를 정적 변환기에 잇는다. URL 은 `is_url` 로 가려 HTML 변환기로 보낸다.
+- `convert_file(input, output_dir, base_input_dir, keep_tree, opts)`: 변환하고 `<이름>.md` 로 저장한다. 폴더 일괄 변환은 `base_input_dir`·`keep_tree` 로 하위 폴더 구조를 따라 저장한다. 같은 이름이 있으면 `unique_path` 가 `<이름> (1).md` 를 고른다(GUI 경로). CLI 는 출력 파일을 그대로 쓴다.
+- `collect_files(dir, exts, recursive)`: 폴더 일괄 변환용 파일 목록. 확장자 비교는 대소문자를 가리지 않는다.
+- `SUPPORTED_EXTENSIONS`: GUI 확장자 목록. `.txt`·`.tiff`·`.bmp` 는 CLI 에서만 변환한다.
+- `ConvertOptions { model, llm_url, warnings }`: `model` 이 있으면 변환 뒤 다듬는다. `warnings` 를 주면 경고를 거기에 모으고(GUI 로그), 없으면 stderr 로 낸다(CLI).
+
+`convert/` 아래 모듈:
+
+| 모듈 | 형식 | 구현 |
+|---|---|---|
+| `hwp.rs` | `.hwp` `.hwpx` | rhwp 0.9.2 의 쪽별 Markdown 을 합치고 쪽마다 되풀이되는 표·쪽 번호·그림 자리표를 지운다. rhwp 가 못 읽는 단순 HWPX 는 `Contents/section*.xml` 의 글자만 뽑는다 |
+| `markitdown.rs` | `.docx` `.pptx` `.xlsx` `.xls` `.csv` `.epub` `.html` `.htm` `.txt`, URL | markitdown-core 0.2.4. 시트 칸의 `NaN`·`120.0` 을 빈 칸·`120` 으로 고친다 |
+| `odt.rs` | `.odt` | `content.xml` 의 제목·문단·목록·표 (zip, quick-xml) |
+| `rtf.rs` | `.rtf` | striprtf 방식, `\ansicpg`·`\uN` 처리 (encoding_rs) |
+| `pdf.rs` | `.pdf` | unpdf 0.57.1. 쪽당 글자 20자 미만이면 300dpi 로 그려 OCR. 2열 표로 잘못 잡힌 글머리표 목록을 목록으로 되돌린다. 64px 이상 그림을 `<이름>_images/<파일명>-<쪽-1>-<번호>.png` 로 저장 |
+| `ocr.rs` | 이미지, 스캔 PDF | 시스템 `tesseract` 실행 파일 호출. 설치된 언어 전부(`osd` 제외) 사용 |
+| `llm.rs` | (후처리) | 다듬기 백엔드 고르기, 조각 나누기, 결과 검사 |
+| `embedded.rs` | (후처리) | 내장 llama.cpp 엔진, 모델 찾기, 모델 받기 |
+
+OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 는 Windows 에서 tesseract·leptonica DLL 을 함께 빌드·배포해야 한다. 실행 파일 호출은 사용자가 UB Mannheim 설치판만 깔면 되고 없어도 앱이 뜬다.
+
+### Python 브리지 (`python.rs`)
+
+기본 경로에서는 쓰지 않는다. `N2MD_PY_FALLBACK=1` 이면 Rust 변환이 실패한 파일만 `main.py` 로 다시 변환한다. `N2MD_PYTHON`(실행 파일)과 `N2MD_PY_ROOT`(`main.py` 위치)로 지정하고 없으면 저장소의 `venv`·`.venv`·`python3`·`python` 중 `import typer, converters` 가 되는 첫 번째를 쓴다.
+
+### LLM 다듬기 (`llm.rs`)
+
+`polish(md, model, url)` 이 모델 이름으로 백엔드를 고른다.
+
+| 모델 값 | 백엔드 |
+|---|---|
+| `gemini*` | Gemini REST, 문서 통째로 보냄. 키는 `GEMINI_API_KEY` |
+| `embedded`, `*.gguf` | `embedded::polish` |
+| 그 밖(`local`, 빈 값 포함) | OpenAI 호환 `/v1/chat/completions`. `local`·빈 값이면 `N2MD_LLM_MODEL` |
+
+로컬 서버와 내장 엔진은 `polish_chunks` 를 함께 쓴다.
+
+1. 그림 데이터 URL(`](data:...)`)을 `](n2md-img-N)` 로 바꿔 둔다.
+2. 문서를 `N2MD_LLM_CHUNK`(2500자) 안팎으로 나눈다. 코드 울타리 안에서는 자르지 않는다. 표 줄(`|` 로 시작)과 그림이 있는 덩어리는 보내지 않고 그대로 둔다.
+3. 조각마다 엄격한 시스템 지시(서식만 고치고 낱말은 그대로, 제목 추가 금지)와 온도 0 으로 부른다. 생각 모드는 `reasoning_effort: none`, `chat_template_kwargs.enable_thinking: false` 로 끄고 서버가 400 을 주면 빼고 다시 보낸다.
+4. 결과의 낱말 모음(`<br>` 제외)이 원문과 같고 링크가 모두 남아 있을 때만 받아들인다. 아니면 원문 조각을 쓰고 경고 수를 센다.
+5. 첫 조각부터 실패하면(서버 없음 등) 원문을 돌려주고 경고를 낸다.
+
+`N2MD_LLM_STATS=1` 이면 `llm-stats sent=N kept=K` 를 stderr 로 찍는다(비교·측정용).
+
+### 내장 엔진 (`embedded.rs`, 기능 `embedded-llm`)
+
+- llama-cpp-2 0.1.161(`default-features = false`, OpenMP 없음). `embedded-llm-vulkan` 은 `llama-cpp-2/vulkan` 을 더 켠다.
+- 모델 찾기: `.gguf` 경로가 주어지면 그 파일, 아니면 `N2MD_LLM_GGUF`, `data_dir()/models`, LM Studio 폴더 두 곳을 깊이 3까지 뒤진다. `mmproj` 는 뺀다. gemma-4-e2b, q3_k_m, q4_k_m 순으로 먼저 고른다.
+- 백엔드는 처음 한 번 만들고 로그를 끈다. 조각마다 새 문맥(8192 토큰)을 만들고 탐욕 표집으로 입력 길이의 1.5배+64 토큰까지 생성한다.
+- 스레드: `N2MD_LLM_THREADS`, 기본 논리 코어의 절반(1~8). 논리 코어를 모두 쓰면 하이퍼스레딩 CPU 에서 수십 배 느려졌다.
+- GPU 층: `N2MD_LLM_GPU_LAYERS`, Vulkan 판 기본 999. Vulkan 장치가 없으면 llama.cpp 가 CPU 로 돈다.
+- 대화 틀: Gemma 4 는 llama.cpp 내장 틀 목록에 없어 `<|turn>system … <turn|>` 형식을 직접 만든다. 생각 블록 틀(Qwen3 등)은 빈 생각 블록을 붙여 끈다. 출력의 `<|channel>…<channel|>`, `<think>…</think>`, 코드 울타리는 지운다.
+- 기능 없이 빌드하면 `polish` 는 원문과 "내장 엔진 없음" 경고를 돌려준다.
+
+### 모델 받기 (`embedded.rs`)
+
+- `DEFAULT_MODEL`: 파일 이름, URL, 크기, sha256, 라이선스 링크를 담은 상수.
+- `download_model(spec, progress)`: `models_dir()` 에 `.part` 로 받는다. 남은 공간(필요량+256MB)을 먼저 본다. `.part` 가 있으면 `Range` 로 이어받고 서버가 200 을 주면 처음부터 쓴다. `progress` 가 `false` 를 돌려주면 멈추고 `.part` 를 남긴다. 다 받으면 sha256 을 맞춰 보고 다르면 지운다. 맞으면 이름을 바꾼다.
+- `existing_model(spec)`: 이름·크기가 같은 파일이 받는 곳이나 LM Studio 폴더에 있으면 그 경로.
+- `free_space`: Unix `statvfs`, Windows `GetDiskFreeSpaceExW`.
+
+## n2md-gui
+
+- `ui/app.slint`: 사이드바(단일 파일, 폴더 일괄, 정보), 페이지별 카드, `LlmCard`(백엔드 알약 단추, 모델 받기 확인·진행), 진행 로그, 상태바. 다크·라이트 색은 `Theme` 전역에 있다.
+- `src/main.rs`: 목록 모델(`VecModel`)을 스레드 지역 `State` 에 두고 작업 스레드는 `Poster` 로 `Msg` 를 보내 `slint::invoke_from_event_loop` 에서 화면을 고친다. 변환·모델 받기 모두 이 방식이다.
+- 설정: `settings.json` 에 LLM 카드 값만 저장한다. API 키는 저장하지 않는다.
+- 끌어 놓기: `slint::winit_030::WinitWindowAccessor::on_winit_window_event` 로 winit `DroppedFile` 을 받는다. winit 0.30 은 Wayland 끌어 놓기가 없어 Linux Wayland 세션에서는 시작할 때 `WAYLAND_DISPLAY` 를 지워 Xwayland 로 띄운다.
+- 창 아이콘은 `rust/packaging/n2md.png` 를 바이너리에 넣는다.
+
+## n2md-cli
+
+clap 파생 명령 두 개. `convert` 는 `get_converter` → `convert` → 파일 쓰기, `model-download` 는 `existing_model` 확인, 확인 질문, `download_model` 순서다. 경고와 진행률은 stderr, 결과 한 줄은 stdout 으로 낸다.
+
+## Python 판과의 관계
+
+Python 판(`main.py`, `gui_qt.py`, `converters/`)은 그대로 둔다. Rust 판 GUI 는 `gui_qt.py` 화면을 옮긴 것이고 다른 점은 다음과 같다.
+
+- 메시지 상자 대신 상태바(경고색)에 안내를 표시한다.
+- 경로 툴팁이 없다(줄인 경로만 표시).
+- 아이콘은 이모지 대신 도형으로 그린다.
+- 폴더 파일 수는 확장자·하위 폴더 선택을 바꿀 때도 다시 센다.
+- 라이트 테마 색을 따로 둔다.
