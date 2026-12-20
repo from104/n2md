@@ -1,5 +1,6 @@
 //! Rust 변환기 모음과 Python 브리지 대체(폴백) 연결.
 
+pub mod embedded;
 pub mod hwp;
 pub mod llm;
 pub mod markitdown;

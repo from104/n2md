@@ -402,6 +402,12 @@ fn settings_path() -> Option<PathBuf> {
 }
 
 fn load_settings(ui: &AppWindow) {
+    ui.set_embedded_available(cfg!(feature = "embedded-llm"));
+    if cfg!(feature = "embedded-llm")
+        && let Some(p) = n2md_core::convert::embedded::find_model("embedded")
+    {
+        ui.set_gguf_found(p.to_string_lossy().as_ref().into());
+    }
     ui.set_gemini_key_ok(std::env::var("GEMINI_API_KEY").is_ok_and(|k| !k.trim().is_empty()));
     let Some(v) = settings_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -414,7 +420,14 @@ fn load_settings(ui: &AppWindow) {
         ui.set_llm_enabled(b);
     }
     if let Some(b) = llm["backend"].as_str() {
-        ui.set_llm_backend(if b == "gemini" { 1 } else { 0 });
+        ui.set_llm_backend(match b {
+            "gemini" => 1,
+            "embedded" if cfg!(feature = "embedded-llm") => 2,
+            _ => 0,
+        });
+    }
+    if let Some(t) = llm["gguf"].as_str() {
+        ui.set_llm_gguf(t.into());
     }
     let text = |k: &str| {
         llm[k]
@@ -438,7 +451,8 @@ fn save_settings(ui: &AppWindow) {
     let v = serde_json::json!({
         "llm": {
             "enabled": ui.get_llm_enabled(),
-            "backend": if ui.get_llm_backend() == 1 { "gemini" } else { "local" },
+            "backend": match ui.get_llm_backend() { 1 => "gemini", 2 => "embedded", _ => "local" },
+            "gguf": ui.get_llm_gguf().trim(),
             "url": ui.get_llm_url().trim(),
             "model": ui.get_llm_model().trim(),
             "gemini_model": ui.get_gemini_model().trim(),
@@ -459,6 +473,20 @@ fn llm_options(ui: &AppWindow) -> ConvertOptions {
         return ConvertOptions::default();
     }
     let gemini = ui.get_llm_backend() == 1;
+    if ui.get_llm_backend() == 2 {
+        let g = ui.get_llm_gguf().trim().to_string();
+        let shown = if g.is_empty() {
+            ui.get_gguf_found().to_string()
+        } else {
+            g.clone()
+        };
+        log(ui, &format!("LLM 다듬기: 내장 엔진 ({shown})"));
+        return ConvertOptions {
+            model: Some(if g.is_empty() { "embedded".into() } else { g }),
+            llm_url: None,
+            warnings: Some(Default::default()),
+        };
+    }
     let model = if gemini {
         let m = ui.get_gemini_model().trim().to_string();
         if m.to_ascii_lowercase().starts_with("gemini") {

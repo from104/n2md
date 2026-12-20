@@ -416,7 +416,10 @@ component Pill inherits Rectangle {
 // LLM 다듬기 설정. 단일 파일·폴더 일괄 페이지가 같은 값을 쓴다.
 component LlmCard inherits Card {
     in-out property <bool> enabled;
-    in-out property <int> backend;   // 0 로컬(OpenAI 호환), 1 Gemini
+    in-out property <int> backend;   // 0 로컬(OpenAI 호환), 1 Gemini, 2 내장 엔진
+    in-out property <string> gguf;
+    in property <bool> embedded-available;
+    in property <string> gguf-found;
     in-out property <string> url;
     in-out property <string> model;
     in-out property <string> gemini-model;
@@ -439,6 +442,11 @@ component LlmCard inherits Card {
                 text: "로컬 (OpenAI 호환)";
                 active: root.backend == 0;
                 clicked => { root.backend = 0; }
+            }
+            if root.enabled && root.embedded-available: Pill {
+                text: "내장 엔진";
+                active: root.backend == 2;
+                clicked => { root.backend = 2; }
             }
             if root.enabled: Pill {
                 text: "Gemini";
@@ -480,6 +488,20 @@ component LlmCard inherits Card {
                 horizontal-stretch: 1;
                 text <=> root.model;
                 placeholder: "모델 이름";
+            }
+        }
+        if root.enabled && root.backend == 2: HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "모델 파일";
+                color: Theme.text-secondary;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            PathInput {
+                horizontal-stretch: 1;
+                text <=> root.gguf;
+                placeholder: root.gguf-found == "" ? "GGUF 파일 경로 (찾은 모델 없음)" : "비우면 자동: " + root.gguf-found;
             }
         }
         if root.enabled && root.backend == 1: HorizontalLayout {
@@ -558,6 +580,9 @@ export component AppWindow inherits Window {
     in-out property <string> llm-model: "gemma4:e2b";
     in-out property <string> gemini-model: "gemini-2.5-flash";
     in property <bool> gemini-key-ok;
+    in-out property <string> llm-gguf;
+    in property <bool> embedded-available;
+    in property <string> gguf-found;
 
     in property <[string]> log-lines;
     // 모델 행 추가는 changed 를 부르지 않으므로 Rust 가 줄을 넣을 때마다 올린다
@@ -714,6 +739,9 @@ export component AppWindow inherits Window {
                         model <=> root.llm-model;
                         gemini-model <=> root.gemini-model;
                         gemini-key-ok: root.gemini-key-ok;
+                        gguf <=> root.llm-gguf;
+                        embedded-available: root.embedded-available;
+                        gguf-found: root.gguf-found;
                     }
                     OutputCard {
                         placeholder: "(선택) 비워두면 원본 파일 위치에 저장";
@@ -808,6 +836,9 @@ export component AppWindow inherits Window {
                         model <=> root.llm-model;
                         gemini-model <=> root.gemini-model;
                         gemini-key-ok: root.gemini-key-ok;
+                        gguf <=> root.llm-gguf;
+                        embedded-available: root.embedded-available;
+                        gguf-found: root.gguf-found;
                     }
                     OutputCard {
                         placeholder: "(선택) 비워두면 입력 폴더에 저장";

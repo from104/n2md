@@ -39,6 +39,9 @@
 | `N2MD_LLM_MODEL` | `--model local` 일 때 모델 | `gemma4:e2b` |
 | `N2MD_LLM_API_KEY` | 로컬 서버 키 (선택) | 없음 |
 | `N2MD_LLM_CHUNK` | 로컬 LLM 한 번에 보낼 글자 수 | 2500 |
+| `N2MD_LLM_GGUF` | 내장 엔진 모델 파일 | 자동 찾기 |
+| `N2MD_LLM_THREADS` | 내장 엔진 CPU 스레드 | 논리 코어 절반, 최대 8 |
+| `N2MD_LLM_GPU_LAYERS` | 내장 엔진 GPU 층 수 | CPU 판 0 |
 | `GEMINI_API_KEY` | Gemini 키 | 없음 |
 | `N2MD_PYTHON` | 대체 경로용 Python 실행 파일 | 저장소의 `venv`, `.venv`, `python3`, `python` 중 `import typer, converters` 가 되는 첫 번째 |
 | `N2MD_PY_ROOT` | `main.py` 가 있는 폴더 | 실행 파일 위치·현재 폴더에서 위로 찾음 |
@@ -65,9 +68,21 @@ target/release/n2md convert 문서.hwpx --output 결과.md
 
 크기 대부분은 rhwp 다(rhwp 단독 시험 바이너리 24MB). rhwp 는 이미 `default-features = false` 이고 더 끌 기능이 없다.
 
+## 내장 LLM 엔진 (시제품, `embedded-llm` 기능)
+
+`cargo build --release --features n2md-gui/embedded-llm,n2md-cli/embedded-llm` 로 빌드하면 llama.cpp(llama-cpp-2 0.1.161, MIT)가 바이너리에 들어가 서버 없이 GGUF 모델을 직접 돌린다. 기능을 켜지 않은 빌드는 이전과 같다.
+
+- `--model embedded`: `N2MD_LLM_GGUF`, `~/.local/share/n2md/models`, `~/.cache/lm-studio/models`, `~/.lmstudio/models` 순으로 GGUF 를 찾는다(Gemma 4 E2B Q3_K_M, 그다음 Q4_K_M 을 먼저 고른다, mmproj 제외). `--model <경로>.gguf` 면 그 파일을 쓴다.
+- 모델은 문서를 다듬는 동안만 올리고 끝나면 내린다. 문맥 8192 토큰.
+- `N2MD_LLM_THREADS`: CPU 스레드(기본 논리 코어의 절반, 최대 8). 논리 코어 12개를 모두 쓰면 4~6개일 때보다 수십 배 느렸다.
+- `N2MD_LLM_GPU_LAYERS`: GPU 에 올릴 층 수. CPU 판은 0. `embedded-llm-vulkan` 기능은 Vulkan 셰이더 컴파일러 `glslc` 가 있어야 빌드된다(gofu 에는 없다).
+- Gemma 4 의 대화 틀은 llama.cpp 내장 목록에 없어 직접 만든다. Qwen3 처럼 생각 블록을 쓰는 모델은 빈 생각 블록을 채워 생각 모드를 끈다.
+- 바이너리 증가: CLI 34.7→39.8MB, GUI 53.6→58.8MB (release). 처음 빌드 약 6분.
+- 모델 비교와 추천은 `COMPARE.md` 의 "저사양 PC 용 모델 비교".
+
 ## GUI 의 LLM 다듬기
 
-단일 파일·폴더 일괄 페이지에 "LLM 으로 다듬기" 카드가 있다. 켜면 백엔드(로컬 OpenAI 호환 / Gemini)를 고르고, 로컬이면 서버 주소와 모델 이름을 적는다. "Ollama"·"LM Studio" 단추는 기본 주소(11434·1234)를 채운다. 설정은 `~/.config/n2md/settings.json`(Windows `%APPDATA%\n2md\settings.json`)에 저장한다. API 키는 저장하지 않고 `GEMINI_API_KEY` 환경변수만 쓴다. 키가 없으면 카드와 로그에 알린다. 다듬기 경고는 진행 상황 로그에 나온다.
+단일 파일·폴더 일괄 페이지에 "LLM 으로 다듬기" 카드가 있다. 켜면 백엔드(로컬 OpenAI 호환 / 내장 엔진 / Gemini)를 고르고. 내장 엔진은 `embedded-llm` 빌드에서만 보이고, 모델 파일 칸을 비우면 찾은 모델을 쓴다, 로컬이면 서버 주소와 모델 이름을 적는다. "Ollama"·"LM Studio" 단추는 기본 주소(11434·1234)를 채운다. 설정은 `~/.config/n2md/settings.json`(Windows `%APPDATA%\n2md\settings.json`)에 저장한다. API 키는 저장하지 않고 `GEMINI_API_KEY` 환경변수만 쓴다. 키가 없으면 카드와 로그에 알린다. 다듬기 경고는 진행 상황 로그에 나온다.
 
 ## 패키징
 

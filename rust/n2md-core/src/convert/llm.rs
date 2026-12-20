@@ -32,6 +32,8 @@ pub fn polish(md: &str, model: &str, url: Option<&str>) -> (String, Option<Strin
     let m = model.trim();
     if m.to_ascii_lowercase().starts_with("gemini") {
         polish_gemini(md, m)
+    } else if m.eq_ignore_ascii_case("embedded") || m.to_ascii_lowercase().ends_with(".gguf") {
+        super::embedded::polish(md, m)
     } else {
         let name = if m.is_empty() || m.eq_ignore_ascii_case("local") {
             std::env::var("N2MD_LLM_MODEL")
@@ -55,7 +57,7 @@ fn agent() -> ureq::Agent {
 
 /// 로컬 소형 모델용 지시. 내용을 바꾸지 말고 서식만 고치게 한다.
 /// Gemma 4 E2B 실측: Python 판 지시문을 쓰면 제목을 지어 넣거나 줄을 빼고 문장을 고쳤다.
-const LOCAL_SYSTEM: &str = "You clean up Markdown produced by a document converter. Fix only Markdown formatting: \
+pub(crate) const LOCAL_SYSTEM: &str = "You clean up Markdown produced by a document converter. Fix only Markdown formatting: \
 broken tables, list markers, heading levels, stray whitespace, broken line wraps. Do NOT add, remove, summarize, \
 translate or reword any text. Keep every word, number and line of the original, in the same order. \
 Do not add headings. Output only the Markdown, without code fences or comments.";
@@ -73,13 +75,6 @@ pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option
         .or_else(|| std::env::var("N2MD_LLM_URL").ok())
         .unwrap_or_else(|| DEFAULT_LOCAL_URL.into());
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-    let budget = std::env::var("N2MD_LLM_CHUNK")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|&n| n >= 200)
-        .unwrap_or(DEFAULT_CHUNK_CHARS);
-    let (body, images) = stash_images(md);
-    let chunks = split_chunks(&body, budget);
     let mut client = LocalClient {
         url,
         base,
@@ -89,6 +84,28 @@ pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option
             .filter(|k| !k.is_empty()),
         no_think: true,
     };
+    polish_chunks(md, "로컬 LLM", |c| client.polish_chunk(c))
+}
+
+/// 조각 글자 수 (`N2MD_LLM_CHUNK`, 기본 2500)
+pub(crate) fn chunk_budget() -> usize {
+    std::env::var("N2MD_LLM_CHUNK")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n >= 200)
+        .unwrap_or(DEFAULT_CHUNK_CHARS)
+}
+
+/// 문서를 조각으로 나눠 `f` 로 다듬고 안전장치를 건다 (로컬 서버·내장 엔진 공통).
+/// 표·그림 조각은 보내지 않는다. 낱말이 바뀌거나 링크가 빠진 조각은 원문을 쓴다.
+/// `N2MD_LLM_STATS=1` 이면 보낸 조각·되돌린 조각 수를 stderr 로 낸다(실측용).
+pub(crate) fn polish_chunks(
+    md: &str,
+    label: &str,
+    mut f: impl FnMut(&str) -> Result<String, String>,
+) -> (String, Option<String>) {
+    let (body, images) = stash_images(md);
+    let chunks = split_chunks(&body, chunk_budget());
     let mut out = Vec::with_capacity(chunks.len());
     let (mut sent, mut kept) = (0usize, 0usize);
     for (c, is_table) in &chunks {
@@ -97,13 +114,13 @@ pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option
             continue;
         }
         sent += 1;
-        match client.polish_chunk(c) {
+        match f(c) {
             Ok(t) if same_words(c, &t) && same_links(c, &t) => out.push(t),
             Ok(_) => {
                 kept += 1;
                 out.push(c.clone());
             }
-            // 첫 조각부터 실패하면 서버 문제로 보고 멈춘다
+            // 첫 조각부터 실패하면 엔진·서버 문제로 보고 멈춘다
             Err(e) if sent == 1 => return (md.to_string(), Some(e)),
             Err(_) => {
                 kept += 1;
@@ -111,9 +128,12 @@ pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option
             }
         }
     }
+    if std::env::var_os("N2MD_LLM_STATS").is_some() {
+        eprintln!("llm-stats sent={sent} kept={kept}");
+    }
     let text = restore_images(&out.join("\n\n"), &images);
-    let warn = (kept > 0)
-        .then(|| format!("로컬 LLM: {sent}개 조각 중 {kept}개는 낱말이 바뀌어 원문을 씀"));
+    let warn =
+        (kept > 0).then(|| format!("{label}: {sent}개 조각 중 {kept}개는 낱말이 바뀌어 원문을 씀"));
     (text, warn)
 }
 
@@ -293,7 +313,7 @@ fn split_chunks(md: &str, budget: usize) -> Vec<(String, bool)> {
 }
 
 /// 모델이 결과 전체를 ```markdown 울타리로 감싸 돌려주면 벗긴다.
-fn strip_fence(s: &str) -> String {
+pub(crate) fn strip_fence(s: &str) -> String {
     let t = s.trim();
     if let Some(rest) = t.strip_prefix("```")
         && let Some(body) = rest.strip_suffix("```")
