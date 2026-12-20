@@ -11,6 +11,8 @@ embedded-llm = ["dep:llama-cpp-2"]
 embedded-llm-vulkan = ["embedded-llm", "llama-cpp-2/vulkan"]
 
 [dependencies]
+# 내장 엔진 모델 받기 검증
+sha2 = "0.10"
 llama-cpp-2 = { version = "0.1.161", optional = true, default-features = false }
 # HWP/HWPX: Markdown 내보내기 (MIT). wasm·PDF 가져오기 기능은 끈다.
 rhwp = { version = "=0.9.2", default-features = false }
@@ -27,3 +29,9 @@ ureq = { version = "3", features = ["json"] }
 serde_json = "1"
 # PDF 그림 JPEG → PNG (rhwp 가 이미 쓰는 판)
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }

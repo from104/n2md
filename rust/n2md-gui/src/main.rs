@@ -5,7 +5,7 @@
 //!   드롭을 지원하지 않으므로 리눅스에서는 시작할 때 X11(Xwayland) 로 띄운다 (`N2MD_WAYLAND=1` 이면 그대로).
 //!
 //! 검증용 환경변수: `N2MD_THEME=dark|light`, `N2MD_PAGE=1|2`(폴더·정보 페이지로 시작),
-//! `N2MD_AUTOSTART=single|folder`(시작 직후 변환), `N2MD_SUBFOLDERS=1`(하위 폴더 포함), `N2MD_DEBUG=1`(드롭 이벤트 stderr 출력).
+//! `N2MD_AUTOSTART=single|folder`(시작 직후 변환), `model-ask|model-get`(모델 받기 확인 화면, 바로 받기), `N2MD_SUBFOLDERS=1`(하위 폴더 포함), `N2MD_DEBUG=1`(드롭 이벤트 stderr 출력).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 slint::include_modules!();
@@ -300,12 +300,34 @@ enum Msg {
     AddFolders(Vec<PathBuf>),
     SingleOutput(String),
     FolderOutput(String),
+    /// 모델 받기 진행 (0~1, 설명)
+    Dl(f32, String),
+    /// 모델 받기 끝 (성공하면 경로)
+    DlDone(Result<String, String>),
 }
 
 fn apply(ui: &AppWindow, m: Msg) {
     let s = st();
     match m {
         Msg::Log(t) => log(ui, &t),
+        Msg::Dl(v, t) => {
+            ui.set_dl_value(v);
+            ui.set_dl_text(t.into());
+        }
+        Msg::DlDone(r) => {
+            ui.set_dl_state(0);
+            match r {
+                Ok(p) => {
+                    log(ui, &format!("모델 받기 완료: {p}"));
+                    ui.set_gguf_found(p.into());
+                    set_status(ui, "모델 받기 완료", ST_OK);
+                }
+                Err(e) => {
+                    log(ui, &format!("모델 받기 실패: {e}"));
+                    set_status(ui, &format!("모델 받기 실패: {e}"), ST_WARN);
+                }
+            }
+        }
         Msg::Progress(v) => ui.set_progress(v),
         Msg::Status(t, k) => set_status(ui, &t, k),
         Msg::FileDone(p, name) => {
@@ -524,6 +546,96 @@ fn drain_warnings(opts: &ConvertOptions, p: &Poster, indent: &str) {
             p.send(Msg::Log(format!("{indent}경고: {w}")));
         }
     }
+}
+
+// ── 내장 엔진 모델 받기 ───────────────────────────────────
+
+static DL_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn gb(b: u64) -> String {
+    format!("{:.2}GB", b as f64 / 1e9)
+}
+
+/// 받기 전 확인 문구를 띄운다. 이미 있으면 받지 않는다.
+fn dl_ask(ui: &AppWindow) {
+    use n2md_core::convert::embedded::{
+        DEFAULT_MODEL as M, existing_model, free_space, models_dir,
+    };
+    if let Some(p) = existing_model(&M) {
+        let p = p.to_string_lossy().into_owned();
+        log(ui, &format!("{} 은 이미 있다: {p}", M.title));
+        ui.set_gguf_found(p.into());
+        set_status(ui, "모델이 이미 있어 받지 않음", ST_OK);
+        return;
+    }
+    let Some(dir) = models_dir() else {
+        set_status(ui, "모델 폴더를 정하지 못함", ST_WARN);
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let free = free_space(&dir)
+        .map(gb)
+        .unwrap_or_else(|| "알 수 없음".into());
+    ui.set_dl_info(
+        format!(
+            "{} ({}) 를 Hugging Face(unsloth/gemma-4-E2B-it-GGUF)에서 받아 {} 에 둔다. 남은 공간 {free}. 모델 라이선스 {}: 받으면 Gemma 4 이용 약관에 동의하는 것으로 본다.",
+            M.title,
+            gb(M.size),
+            dir.display(),
+            M.license
+        )
+        .into(),
+    );
+    ui.set_dl_state(1);
+}
+
+fn dl_start(ui: &AppWindow, p: Poster) {
+    use n2md_core::convert::embedded::{DEFAULT_MODEL as M, Progress, download_model};
+    use std::sync::atomic::Ordering;
+    DL_CANCEL.store(false, Ordering::SeqCst);
+    ui.set_dl_state(2);
+    ui.set_dl_value(0.0);
+    ui.set_dl_text("연결 중...".into());
+    log(ui, &format!("모델 받기 시작: {} ({})", M.title, M.url));
+    std::thread::spawn(move || {
+        let mut last = -1i64;
+        let t0 = std::time::Instant::now();
+        let r = download_model(&M, |pr| {
+            let (stage, done, total) = match pr {
+                Progress::Download { done, total } => ("받는 중", done, total),
+                Progress::Verify { done, total } => ("sha256 확인 중", done, total),
+            };
+            let pct = (done * 1000 / total.max(1)) as i64;
+            if pct != last {
+                last = pct;
+                let speed = done as f64 / t0.elapsed().as_secs_f64().max(0.1) / 1e6;
+                p.send(Msg::Dl(
+                    done as f32 / total as f32,
+                    format!(
+                        "{stage} {:.1}% ({} / {}, {speed:.0}MB/s)",
+                        pct as f32 / 10.0,
+                        gb(done),
+                        gb(total)
+                    ),
+                ));
+            }
+            !DL_CANCEL.load(Ordering::SeqCst)
+        });
+        p.send(Msg::DlDone(r.map(|p| p.to_string_lossy().into_owned())));
+    });
+}
+
+fn open_url(url: &str) {
+    let r = if cfg!(windows) {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
+    };
+    let _ = r;
 }
 
 fn start_single(ui: &AppWindow, p: Poster) {
@@ -813,6 +925,20 @@ fn main() -> Result<(), slint::PlatformError> {
     let (w, p) = (ui.as_weak(), poster.clone());
     ui.on_start_folder(move || start_folder(&w.unwrap(), p.clone()));
     let w = ui.as_weak();
+    ui.on_dl_ask(move || dl_ask(&w.unwrap()));
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_dl_start(move || dl_start(&w.unwrap(), p.clone()));
+    let w = ui.as_weak();
+    ui.on_dl_cancel(move || {
+        let ui = w.unwrap();
+        if ui.get_dl_state() == 2 {
+            DL_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+        } else {
+            ui.set_dl_state(0);
+        }
+    });
+    ui.on_open_license(|| open_url(n2md_core::convert::embedded::DEFAULT_MODEL.license_url));
+    let w = ui.as_weak();
     ui.on_clear_log(move || {
         let ui = w.unwrap();
         st().log.clear();
@@ -912,6 +1038,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 let ui = w.unwrap();
                 if auto == "folder" {
                     start_folder(&ui, p.clone());
+                } else if auto == "model-ask" {
+                    dl_ask(&ui);
+                } else if auto == "model-get" {
+                    dl_start(&ui, p.clone());
                 } else {
                     start_single(&ui, p.clone());
                 }

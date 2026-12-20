@@ -245,3 +245,222 @@ mod engine {
         }
     }
 }
+
+// ── 모델 받기 ─────────────────────────────────────────────
+
+/// 받을 수 있는 모델 정보
+pub struct ModelSpec {
+    pub title: &'static str,
+    pub file: &'static str,
+    pub url: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+    pub license: &'static str,
+    pub license_url: &'static str,
+}
+
+/// 기본 모델: Gemma 4 E2B Q3_K_M (저사양 비교에서 고른 것, 이미지 입력용 mmproj 는 받지 않는다).
+/// 해시는 Hugging Face 저장소의 LFS sha256 과 같다.
+pub const DEFAULT_MODEL: ModelSpec = ModelSpec {
+    title: "Gemma 4 E2B Q3_K_M",
+    file: "gemma-4-E2B-it-Q3_K_M.gguf",
+    url: "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q3_K_M.gguf",
+    size: 2_536_786_016,
+    sha256: "086e2f5ba85057f8f19712e3160a644728f74f323c9feeac4cd73fab11b43085",
+    license: "Apache-2.0",
+    license_url: "https://ai.google.dev/gemma/docs/gemma_4_license",
+};
+
+/// 받은 모델을 둘 폴더
+pub fn models_dir() -> Option<PathBuf> {
+    data_dir().map(|d| d.join("models"))
+}
+
+/// 이미 같은 파일(이름·크기)이 받을 폴더나 다른 알려진 폴더에 있으면 그 경로
+pub fn existing_model(spec: &ModelSpec) -> Option<PathBuf> {
+    let mut found = Vec::new();
+    if let Some(d) = models_dir() {
+        collect(&d, 0, &mut found);
+    }
+    if let Some(h) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+        let h = PathBuf::from(h);
+        collect(&h.join(".cache/lm-studio/models"), 0, &mut found);
+        collect(&h.join(".lmstudio/models"), 0, &mut found);
+    }
+    found.into_iter().find(|p| {
+        p.file_name().is_some_and(|n| n == spec.file)
+            && std::fs::metadata(p).is_ok_and(|m| m.len() == spec.size)
+    })
+}
+
+/// 폴더가 있는 디스크의 남은 바이트
+pub fn free_space(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        Some(st.f_bavail as u64 * st.f_frsize as u64)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let w: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut free = 0u64;
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                w.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(free)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// 파일의 sha256 을 계산한다. `progress(읽은 바이트)` 가 false 를 돌려주면 멈춘다.
+pub fn sha256_file(path: &Path, mut progress: impl FnMut(u64) -> bool) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        done += n as u64;
+        if !progress(done) {
+            return Err("취소됨".into());
+        }
+    }
+    Ok(format!("{:x}", h.finalize()))
+}
+
+/// 받기 진행 상황
+pub enum Progress {
+    Download { done: u64, total: u64 },
+    Verify { done: u64, total: u64 },
+}
+
+/// 모델을 받아 `models_dir()` 에 둔다. 이어받기(.part), 크기·sha256 검증, 디스크 여유 확인.
+/// `progress` 가 false 를 돌려주면 멈춘다. 받다가 멈추면 .part 를 남겨 다음에 이어받고,
+/// 검증에 실패하면 지운다.
+pub fn download_model(
+    spec: &ModelSpec,
+    mut progress: impl FnMut(Progress) -> bool,
+) -> Result<PathBuf, String> {
+    use std::io::{Read, Write};
+    let dir = models_dir().ok_or("모델 폴더를 정하지 못함")?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("폴더를 만들지 못함: {e}"))?;
+    let dest = dir.join(spec.file);
+    if std::fs::metadata(&dest).is_ok_and(|m| m.len() == spec.size) {
+        return Ok(dest);
+    }
+    let part = dir.join(format!("{}.part", spec.file));
+    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    if have > spec.size {
+        let _ = std::fs::remove_file(&part);
+        have = 0;
+    }
+    let need = spec.size - have;
+    if let Some(free) = free_space(&dir)
+        && free < need + (256 << 20)
+    {
+        return Err(format!(
+            "디스크 공간 부족: {:.1}GB 필요, {:.1}GB 남음",
+            need as f64 / 1e9,
+            free as f64 / 1e9
+        ));
+    }
+    if have < spec.size {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(std::time::Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let mut req = agent.get(spec.url);
+        if have > 0 {
+            req = req.header("Range", &format!("bytes={have}-"));
+        }
+        let resp = req.call().map_err(|e| format!("연결 실패: {e}"))?;
+        let status = resp.status().as_u16();
+        let mut file = match status {
+            206 => std::fs::OpenOptions::new()
+                .append(true)
+                .open(&part)
+                .map_err(|e| e.to_string())?,
+            200 => {
+                have = 0;
+                std::fs::File::create(&part).map_err(|e| e.to_string())?
+            }
+            s => return Err(format!("받기 실패: HTTP {s}")),
+        };
+        let mut body = resp.into_body();
+        let mut rd = body.as_reader();
+        let mut buf = vec![0u8; 1 << 20];
+        let mut done = have;
+        loop {
+            let n = rd.read(&mut buf).map_err(|e| format!("받다가 끊김: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n])
+                .map_err(|e| format!("쓰기 실패: {e}"))?;
+            done += n as u64;
+            if !progress(Progress::Download {
+                done,
+                total: spec.size,
+            }) {
+                return Err("취소됨 (다음에 이어받는다)".into());
+            }
+        }
+        file.flush().map_err(|e| e.to_string())?;
+        if done != spec.size {
+            return Err(format!(
+                "받은 크기가 다름: {done} / {} (다음에 이어받는다)",
+                spec.size
+            ));
+        }
+    }
+    let total = spec.size;
+    let hash = sha256_file(&part, |done| progress(Progress::Verify { done, total }))?;
+    if hash != spec.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err("sha256 이 맞지 않아 받은 파일을 지움".into());
+    }
+    std::fs::rename(&part, &dest).map_err(|e| format!("이름 바꾸기 실패: {e}"))?;
+    Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_and_spec() {
+        let p = std::env::temp_dir().join(format!("n2md-sha-{}", std::process::id()));
+        std::fs::write(&p, b"abc").unwrap();
+        let h = sha256_file(&p, |_| true).unwrap();
+        assert_eq!(
+            h,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert!(sha256_file(&p, |_| false).is_err());
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(DEFAULT_MODEL.sha256.len(), 64);
+        assert!(DEFAULT_MODEL.url.ends_with(DEFAULT_MODEL.file));
+    }
+}

@@ -75,10 +75,29 @@ target/release/n2md convert 문서.hwpx --output 결과.md
 - `--model embedded`: `N2MD_LLM_GGUF`, `~/.local/share/n2md/models`, `~/.cache/lm-studio/models`, `~/.lmstudio/models` 순으로 GGUF 를 찾는다(Gemma 4 E2B Q3_K_M, 그다음 Q4_K_M 을 먼저 고른다, mmproj 제외). `--model <경로>.gguf` 면 그 파일을 쓴다.
 - 모델은 문서를 다듬는 동안만 올리고 끝나면 내린다. 문맥 8192 토큰.
 - `N2MD_LLM_THREADS`: CPU 스레드(기본 논리 코어의 절반, 최대 8). 논리 코어 12개를 모두 쓰면 4~6개일 때보다 수십 배 느렸다.
-- `N2MD_LLM_GPU_LAYERS`: GPU 에 올릴 층 수. CPU 판은 0. `embedded-llm-vulkan` 기능은 Vulkan 셰이더 컴파일러 `glslc` 가 있어야 빌드된다(gofu 에는 없다).
-- Gemma 4 의 대화 틀은 llama.cpp 내장 목록에 없어 직접 만든다. Qwen3 처럼 생각 블록을 쓰는 모델은 빈 생각 블록을 채워 생각 모드를 끈다.
+- `N2MD_LLM_GPU_LAYERS`: GPU 에 올릴 층 수. CPU 판은 0, Vulkan 판은 999(모두).
 - 바이너리 증가: CLI 34.7→39.8MB, GUI 53.6→58.8MB (release). 처음 빌드 약 6분.
+- Gemma 4 의 대화 틀은 llama.cpp 내장 목록에 없어 직접 만든다. Qwen3 처럼 생각 블록을 쓰는 모델은 빈 생각 블록을 채워 생각 모드를 끈다.
 - 모델 비교와 추천은 `COMPARE.md` 의 "저사양 PC 용 모델 비교".
+
+### GPU 가속 (Vulkan, `embedded-llm-vulkan` 기능)
+
+`--features n2md-gui/embedded-llm-vulkan,n2md-cli/embedded-llm-vulkan` 로 빌드한다. 빌드에 Vulkan 개발 파일(`libvulkan-dev`), 셰이더 컴파일러 `glslc`, SPIRV-Headers 가 필요하다. 배포판 꾸러미가 없으면 SPIRV-Headers 를 받아 설치한 뒤 `SPIRV-Headers_ROOT=<접두사>` 와 `CXXFLAGS=-I<접두사>/include` 를 준다(llama-cpp-sys-2 의 cmake 가 헤더 경로를 넘기지 않는다).
+
+- 바이너리: CLI 39.8MB(CPU 판)→75.3MB. 셰이더가 바이너리에 들어간다. 실행에는 Vulkan 로더(`libvulkan.so.1`)만 있으면 된다.
+- 속도(RTX 5060 Ti, Gemma 4 E2B Q3_K_M, 8문서 17조각): GPU 22.4s, 같은 바이너리 CPU 4스레드 67.4s. 첫 실행은 셰이더 준비로 더 걸린다(174.7s, 다음부터 캐시).
+- Vulkan 장치가 없으면(`VK_ICD_FILENAMES` 를 없는 파일로 지정해 시험) llama.cpp 가 CPU 로 돌려 그대로 끝난다.
+
+### 모델 받기
+
+- CLI: `n2md model-download [--yes]`. GUI: 내장 엔진 행의 "모델 받기" 단추. 받기 전에 크기(2.54GB), 저장 위치, 남은 공간, 모델 라이선스(Apache-2.0)와 Gemma 4 이용 약관 링크를 보여 주고 확인을 받는다.
+- 받는 모델: Gemma 4 E2B Q3_K_M (`unsloth/gemma-4-E2B-it-GGUF`, mmproj 제외). 받는 곳 `~/.local/share/n2md/models`(`XDG_DATA_HOME` 따름), Windows `%LOCALAPPDATA%\n2md\models`.
+- 같은 이름·크기의 파일이 받는 곳이나 LM Studio 폴더에 있으면 받지 않는다.
+- `.part` 로 받고 끊기거나 취소하면 남겨 두었다가 다음에 Range 요청으로 이어받는다. 끝나면 sha256 을 저장소 값과 맞춰 보고, 다르면 `.part` 를 지운다. 받기 전에 남은 공간(필요량+256MB)을 확인한다.
+- 실측(gofu): 78%에서 끊은 뒤 이어받기 9s, sha256 일치. GUI 로 처음부터 받기 73MB/s 안팎.
+
+![모델 받기 확인](../docs/screenshots/rust-model-ask.png)
+![모델 받는 중](../docs/screenshots/rust-model-download.png)
 
 ## GUI 의 LLM 다듬기
 
@@ -113,7 +132,7 @@ winit 의 `WindowEvent::DroppedFile` 을 `slint::winit_030::WinitWindowAccessor:
 
 ## 검증용 환경변수 (GUI)
 
-`N2MD_THEME=dark|light`, `N2MD_PAGE=1`, `N2MD_SUBFOLDERS=1`, `N2MD_AUTOSTART=single|folder`, `N2MD_DEBUG=1`
+`N2MD_THEME=dark|light`, `N2MD_PAGE=1`, `N2MD_SUBFOLDERS=1`, `N2MD_AUTOSTART=single|folder|model-ask|model-get`, `N2MD_DEBUG=1`
 
 ## Qt 판과 다른 점
 
