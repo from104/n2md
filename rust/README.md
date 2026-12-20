@@ -57,7 +57,7 @@ target/release/n2md-gui [파일·폴더 ...]
 target/release/n2md convert 문서.hwpx --output 결과.md
 ```
 
-배포용은 `cargo build --profile dist` (opt-level s, fat LTO, codegen-units 1) 로 만들고 결과는 `target/dist/` 에 생긴다.
+배포용은 `cargo build --profile dist --features n2md-gui/embedded-llm-vulkan,n2md-cli/embedded-llm-vulkan` (opt-level s, fat LTO, codegen-units 1) 로 만들고 결과는 `target/dist/` 에 생긴다. 아래 표는 내장 엔진 없이 잰 값이다. GPU판 크기는 "패키징" 참고.
 
 | 프로필 (리눅스 x86_64, strip) | CLI | GUI | 빌드 | 116쪽 PDF / HWP 예제 변환 |
 |---|---|---|---|---|
@@ -68,7 +68,7 @@ target/release/n2md convert 문서.hwpx --output 결과.md
 
 크기 대부분은 rhwp 다(rhwp 단독 시험 바이너리 24MB). rhwp 는 이미 `default-features = false` 이고 더 끌 기능이 없다.
 
-## 내장 LLM 엔진 (시제품, `embedded-llm` 기능)
+## 내장 LLM 엔진 (`embedded-llm` 기능, 배포판은 `embedded-llm-vulkan`)
 
 `cargo build --release --features n2md-gui/embedded-llm,n2md-cli/embedded-llm` 로 빌드하면 llama.cpp(llama-cpp-2 0.1.161, MIT)가 바이너리에 들어가 서버 없이 GGUF 모델을 직접 돌린다. 기능을 켜지 않은 빌드는 이전과 같다.
 
@@ -105,12 +105,33 @@ target/release/n2md convert 문서.hwpx --output 결과.md
 
 ## 패키징
 
+배포판은 GPU(Vulkan) 내장 엔진판 하나다(`embedded-llm-vulkan` 기능).
+
+- GPU 가 없거나 Vulkan 장치를 못 찾으면 CPU 로 다듬는다. 변환 자체는 GPU·모델과 상관없다.
+- 다듬기 모델은 배포 파일에 넣지 않는다. 앱의 "모델 받기"(또는 `n2md model-download`)로 한 번 받는다(2.54GB).
+- 로컬 서버(Ollama·LM Studio)와 Gemini 백엔드는 그대로 쓸 수 있다.
+
 | 대상 | 파일 | 상태 |
 |---|---|---|
-| Linux AppImage | `packaging/build_appimage.sh` | `APPIMAGE_RUNTIME=<type2 런타임> packaging/build_appimage.sh` → `dist/n2md-<버전>-x86_64.AppImage`. 인자가 `convert` 면 CLI, 아니면 GUI |
-| Flatpak | `packaging/io.github.from104.n2md.yml` | 미리 빌드한 dist 바이너리를 넣는 방식, tesseract 모듈 포함. 빌드 시험은 하지 않았다 |
-| Windows | `cargo build --profile dist --target x86_64-pc-windows-gnu` | 리눅스에서 mingw-w64 로 크로스 빌드. 결과 exe 는 Windows 시스템 DLL 만 쓴다(GUI 30.0MB, CLI 21.7MB). Windows 에서 실행해 보지는 않았다. CI(MSVC)는 `.github/workflows/rust-release.yml` |
+| Linux AppImage | `packaging/build_appimage.sh` | `APPIMAGE_RUNTIME=<type2 런타임> packaging/build_appimage.sh` → `dist/n2md-<버전>-x86_64.AppImage`(46.4MB, 안의 dist 바이너리 CLI 64.2MB·GUI 76.3MB). 기본 `FEATURES` 가 GPU판이다. 첫 인자가 `convert`·`model-download` 면 CLI, 아니면 GUI |
+| Flatpak | `packaging/io.github.from104.n2md.yml` | 미리 빌드한 GPU판 dist 바이너리를 넣는 방식, tesseract 모듈 포함. Vulkan 로더는 freedesktop 런타임에 있다. 빌드 시험은 하지 않았다 |
+| Windows | CI(MSVC) `.github/workflows/rust-release.yml` | Vulkan SDK 1.4.335 와 SPIRV-Headers 를 설치하고 GPU판을 빌드한다. `vulkan-1.dll`(VulkanRT, Apache-2.0)을 exe 옆에 묶는다. CI 는 아직 돌려 보지 않았다 |
+| Windows (크로스) | `cargo build --target x86_64-pc-windows-gnu` | mingw-w64. 내장 엔진 없는 판은 된다(GUI 30.0MB, CLI 21.7MB, Windows 시스템 DLL 만 씀, 실행 시험은 안 함). GPU판은 아래처럼 링크에서 막혀 CI(MSVC)에 맡긴다 |
 | 데스크톱 항목 | `packaging/io.github.from104.n2md.desktop`, `.metainfo.xml`, `n2md.png`, `n2md.ico` | |
+
+### mingw 크로스 GPU판 시도 (실패)
+
+- `VULKAN_SDK` 를 흉내 낸 폴더(시스템 Vulkan 헤더, SPIRV-Headers, VulkanRT 의 `vulkan-1.dll` 로 만든 가져오기 라이브러리, `glslc`)를 주면 cmake 의 `FindVulkan` 이 교차 빌드의 find-root 제한 때문에 라이브러리를 못 찾는다.
+- cmake 툴체인 파일(`CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_gnu`)로 `Vulkan_LIBRARY` 를 직접 주면 llama.cpp·셰이더까지 컴파일되지만, 최종 링크에서 ggml 심볼(`ggml_add` 등)을 못 찾는다. 툴체인 파일을 주면 llama-cpp-sys-2 가 ggml 정적 라이브러리를 링크 목록에 올리는 경로가 달라지는 것으로 보인다.
+- Windows GPU판은 CI 의 MSVC 빌드로 만든다. llama-cpp-sys-2 의 Windows 분기는 `VULKAN_SDK/Lib/vulkan-1.lib` 를 링크한다.
+
+### Vulkan 로더를 넣을지
+
+- 원칙은 시스템 로더(`libvulkan.so.1`)를 쓰는 것이다. 로더는 드라이버(ICD)를 찾아 붙이는 얇은 층이고, 데스크톱 배포판은 Mesa 와 함께 거의 늘 깔려 있다.
+- 다만 바이너리가 `libvulkan.so.1` 에 동적 링크되어 있어 로더가 아예 없으면 실행조차 안 된다(확인: 로더를 빈 파일로 가리면 `file too short` 로 시작 실패). 그래서 AppImage 에 예비본(`usr/lib/vulkan-fallback`, 빌드 기계의 로더)을 넣고, `AppRun` 은 시스템 로더가 없거나 비어 있을 때만 그 경로를 `LD_LIBRARY_PATH` 에 더한다.
+- 같은 조건(시스템 로더를 가린 이름공간)에서 `AppRun` 으로 변환·내장 엔진 다듬기 모두 성공했다.
+- AppImage(dist) GPU 다듬기 실측: 8문서 23.8s / 22.7s (release 판 22.4s 와 같은 수준).
+- Windows 는 GPU 드라이버가 `vulkan-1.dll` 을 깔지만 드라이버 없는 가상 머신 등을 위해 exe 옆에 넣는다. exe 폴더가 먼저 검색되므로 이 로더가 쓰이고, 드라이버(ICD)는 레지스트리에서 찾는다.
 
 창 아이콘은 `packaging/n2md.png` 를 바이너리에 넣어 쓴다.
 
