@@ -14,6 +14,7 @@ Rust+Slint 로 다시 만든 판. Python 판과 같은 저장소의 `rust/` 에 
 - GUI "LLM 으로 다듬기" 카드와 설정 파일(API 키는 저장하지 않음)
 - 내장 엔진 모델 받기: GUI 단추, `n2md model-download`. 받기 전 크기·약관 확인, 이어받기, sha256 검증, 디스크 여유 확인, 취소
 - GUI 디자인 토큰을 UNIM(`docs/branding/design-tokens.md`)과 통일: 색·선·글자·강조·상태색, 모서리, 글꼴 이름을 UNIM `Theme` 과 같은 이름·값으로 정리
+- 앱 아이콘 교체: 어두운 타일에 제목 기호 # 와 정리된 글줄(`packaging/n2md.svg` 원본, PNG·ICO 는 여기서 만든다). AppImage·Flatpak 에 scalable SVG 아이콘 설치
 - Vulkan GPU 가속. Vulkan 장치가 없으면 CPU 로 동작
 - 패키징: AppImage 스크립트(Vulkan 로더 예비본 포함), Flatpak 매니페스트, 릴리스 CI(Linux AppImage, Windows zip)
 - 라이선스 표기: `THIRD_PARTY_LICENSES.html`, Slint 원문, 정보 화면의 AboutSlint·llama.cpp·Gemma 고지

@@ -83,7 +83,7 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 | Linux AppImage | `rust/packaging/build_appimage.sh` | 아래 |
 | Flatpak | `rust/packaging/io.github.from104.n2md.yml` | 미리 빌드한 dist 바이너리를 넣는 매니페스트, tesseract 모듈 포함. tessdata sha256 은 `FILL_ME`. 빌드 시험 전 |
 | Windows | `.github/workflows/rust-release.yml` (MSVC) | CI 에서 GPU 판 zip |
-| 데스크톱 항목 | `io.github.from104.n2md.desktop`, `.metainfo.xml`, `n2md.png`, `n2md.ico` | |
+| 데스크톱 항목 | `io.github.from104.n2md.desktop`, `.metainfo.xml`, `n2md.svg`(원본), `n2md.png`, `n2md.ico` | |
 
 ### AppImage
 

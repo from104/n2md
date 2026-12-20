@@ -61,6 +61,7 @@ modules:
       - install -Dm644 packaging/io.github.from104.n2md.desktop /app/share/applications/io.github.from104.n2md.desktop
       - install -Dm644 packaging/io.github.from104.n2md.metainfo.xml /app/share/metainfo/io.github.from104.n2md.metainfo.xml
       - install -Dm644 packaging/n2md.png /app/share/icons/hicolor/256x256/apps/io.github.from104.n2md.png
+      - install -Dm644 packaging/n2md.svg /app/share/icons/hicolor/scalable/apps/io.github.from104.n2md.svg
       - install -Dm644 THIRD_PARTY_LICENSES.html packaging/LICENSE-Slint-Royalty-free-2.0.md -t /app/share/doc/n2md/
     sources:
       - type: dir

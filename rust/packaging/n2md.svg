@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- n2md 앱 아이콘: 어두운 타일, 제목 기호 # 와 정리된 글줄. 색은 UNIM 디자인 토큰. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#14171d"/>
+      <stop offset="1" stop-color="#232733"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#tile)"/>
+  <rect x="16.5" y="16.5" width="223" height="223" rx="47.5" fill="none" stroke="#ffffff" stroke-opacity=".10"/>
+  <g fill="#6ea6ff">
+    <rect x="70" y="58" width="16" height="84" rx="8" transform="skewX(-12) translate(26 0)"/>
+    <rect x="102" y="58" width="16" height="84" rx="8" transform="skewX(-12) translate(26 0)"/>
+    <rect x="56" y="78" width="80" height="15" rx="7.5"/>
+    <rect x="50" y="108" width="80" height="15" rx="7.5"/>
+  </g>
+  <rect x="150" y="70" width="56" height="15" rx="7.5" fill="#e8eaef"/>
+  <rect x="150" y="108" width="40" height="15" rx="7.5" fill="#8c93a3"/>
+  <rect x="50" y="158" width="156" height="15" rx="7.5" fill="#8c93a3"/>
+  <rect x="50" y="188" width="112" height="15" rx="7.5" fill="#8c93a3"/>
+</svg>
