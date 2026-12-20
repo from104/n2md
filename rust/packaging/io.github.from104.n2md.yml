@@ -1,0 +1,63 @@
+# n2md (Rust 판) Flatpak 매니페스트
+# 먼저 dist 바이너리를 만든다: (cd rust && cargo build --profile dist -p n2md-gui -p n2md-cli)
+# 빌드: flatpak-builder --user --install build-flatpak rust/packaging/io.github.from104.n2md.yml
+app-id: io.github.from104.n2md
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: n2md-gui
+
+finish-args:
+  - --share=ipc
+  - --share=network          # URL 변환, LLM 다듬기
+  - --socket=x11             # winit 0.30 은 Wayland 드롭을 받지 못해 X11 로 띄운다
+  - --device=dri
+  - --filesystem=home
+
+modules:
+  # Tesseract OCR 와 한국어·영어 학습 데이터
+  - name: leptonica
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_SHARED_LIBS=ON
+    sources:
+      - type: archive
+        url: https://github.com/DanBloomberg/leptonica/releases/download/1.85.0/leptonica-1.85.0.tar.gz
+        sha256: 3745ae3bf271a6801a67808805a8f0e3cf197f9aa39f96d6068db9520b16b901
+
+  - name: tesseract
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_TRAINING_TOOLS=OFF
+    sources:
+      - type: archive
+        url: https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.0.tar.gz
+        sha256: 9b449a5e18e4b0e3eab3b2b2e000f2e49c88a5dff7289fcff9ffc13bcaf42e3e
+    post-install:
+      - install -d /app/share/tessdata
+
+  # 학습 데이터 sha256 은 처음 빌드할 때 채운다
+  - name: tessdata
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 kor.traineddata eng.traineddata -t /app/share/tessdata/
+    sources:
+      - type: file
+        url: https://github.com/tesseract-ocr/tessdata_fast/raw/main/kor.traineddata
+        sha256: FILL_ME
+      - type: file
+        url: https://github.com/tesseract-ocr/tessdata_fast/raw/main/eng.traineddata
+        sha256: FILL_ME
+
+  - name: n2md
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 target/dist/n2md-gui /app/bin/n2md-gui
+      - install -Dm755 target/dist/n2md /app/bin/n2md
+      - install -Dm644 packaging/io.github.from104.n2md.desktop /app/share/applications/io.github.from104.n2md.desktop
+      - install -Dm644 packaging/io.github.from104.n2md.metainfo.xml /app/share/metainfo/io.github.from104.n2md.metainfo.xml
+      - install -Dm644 packaging/n2md.png /app/share/icons/hicolor/256x256/apps/io.github.from104.n2md.png
+      - install -Dm644 THIRD_PARTY_LICENSES.html packaging/LICENSE-Slint-Royalty-free-2.0.md -t /app/share/doc/n2md/
+    sources:
+      - type: dir
+        path: ..

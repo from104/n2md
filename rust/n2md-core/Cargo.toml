@@ -19,3 +19,5 @@ unpdf = { version = "=0.57.1", default-features = false, features = ["fast-parse
 # Gemini 다듬기·URL 받기 (MIT/Apache-2.0)
 ureq = { version = "3", features = ["json"] }
 serde_json = "1"
+# PDF 그림 JPEG → PNG (rhwp 가 이미 쓰는 판)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

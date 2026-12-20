@@ -3426,6 +3426,7 @@ name = "n2md-core"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "image",
  "markitdown-core",
  "quick-xml 0.41.0",
  "rhwp",

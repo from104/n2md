@@ -1,0 +1,27 @@
+# cargo about generate about.hbs -o THIRD_PARTY_LICENSES.html
+# 배포 바이너리(GUI·CLI)에 들어가는 크레이트 라이선스 목록. 여러 라이선스 중 고를 수 있으면 앞쪽을 쓴다.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "OFL-1.1",
+    "LicenseRef-Slint-Royalty-free-2.0",
+    "Unlicense",
+    "0BSD",
+    "bzip2-1.0.6",
+    "CDLA-Permissive-2.0",
+    # rhwp 의 JPEG 부호기·해독기. 배포 문서에 IJG 표기가 필요하다 (README 라이선스 절).
+    "IJG",
+]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

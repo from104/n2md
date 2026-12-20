@@ -101,5 +101,8 @@ fn pdf() {
 #[test]
 fn hwpx_minimal() {
     // rhwp 가 못 읽는 최소 HWPX 는 본문 글자만 뽑는다
-    assert_eq!(convert("sample_files/test.hwpx"), "This is a test string for HWPX conversion.\n");
+    assert_eq!(
+        convert("sample_files/test.hwpx"),
+        "This is a test string for HWPX conversion.\n"
+    );
 }

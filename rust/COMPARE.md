@@ -65,3 +65,18 @@ unpdf 를 골랐다. 큰 표 문서의 정확도가 Python 판과 같고(82% / 8
 | 스캔.pdf | 300dpi 로 그려 tesseract 호출 | 같은 방식 | gofu 에 tesseract 가 없어 글자 인식은 미검증. 그린 쪽 그림과 호출 인자(`stdout -l eng+kor`)는 가짜 tesseract 로 확인 |
 
 Python 판은 그림을 `<이름>_images/` 폴더에 PNG 로 저장하고 참조한다. Rust 판은 PDF 안 그림을 내보내지 않는다.
+
+## OCR (4단계, tesseract 5.5.0 + kor·eng)
+
+| 파일 | Rust | Python | 결과 |
+|---|---|---|---|
+| sample_files/test.png (영문) | 0.18초 | 3.1초 | 같은 글자 (`Thisisa testimage text`) |
+| 스캔.png (한글 1쪽, 150dpi) | 0.40초 | 3.5초 | 비슷함. 둘 다 굵게·기울임 글자를 잘못 읽음 |
+| 스캔.pdf (한글 1쪽) | 0.98초 | 4.3초 | 비슷함. Rust 는 "첫째 단계"를 맞게 읽고 Python 은 "Ala 단계" |
+| 스캔2쪽.pdf (표 문서 2쪽) | 3.2초 | 7.3초 | 2275B / 2194B, 숫자·기호 몇 군데만 다름 |
+
+두 판 모두 쪽을 300dpi 로 그려 같은 tesseract 를 부르므로 품질은 사실상 같다. 차이는 그리는 엔진(unpdf raster / PyMuPDF)의 글꼴 표현에서 온다.
+
+## PDF 그림 내보내기 (4단계)
+
+글자가 있는 PDF(그림.pdf: JPEG 1장, PNG 1장)에서 Rust·Python 모두 `그림_images/그림.pdf-0-0.png`, `그림.pdf-0-1.png` 두 파일을 만들고 문서 끝에 링크한다. 링크 경로는 둘 다 입력 경로 기준이다. 다른 점: Python 판은 그림이 없어도 빈 `_images` 폴더를 만들고, Rust 판은 만들지 않는다.

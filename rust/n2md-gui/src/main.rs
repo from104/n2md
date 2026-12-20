@@ -4,7 +4,7 @@
 //! - 파일 드롭은 winit 의 `WindowEvent::DroppedFile` 을 직접 받는다. winit 0.30 은 Wayland 에서
 //!   드롭을 지원하지 않으므로 리눅스에서는 시작할 때 X11(Xwayland) 로 띄운다 (`N2MD_WAYLAND=1` 이면 그대로).
 //!
-//! 검증용 환경변수: `N2MD_THEME=dark|light`, `N2MD_PAGE=1`(폴더 페이지로 시작),
+//! 검증용 환경변수: `N2MD_THEME=dark|light`, `N2MD_PAGE=1|2`(폴더·정보 페이지로 시작),
 //! `N2MD_AUTOSTART=single|folder`(시작 직후 변환), `N2MD_SUBFOLDERS=1`(하위 폴더 포함), `N2MD_DEBUG=1`(드롭 이벤트 stderr 출력).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -717,7 +717,9 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_include_subfolders(true);
         rescan_folders(&ui);
     }
-    if std::env::var("N2MD_PAGE").as_deref() == Ok("1") {
+    if std::env::var("N2MD_PAGE").as_deref() == Ok("2") {
+        ui.set_page(2);
+    } else if std::env::var("N2MD_PAGE").as_deref() == Ok("1") {
         ui.set_page(1);
     }
     refresh_counts(&ui);

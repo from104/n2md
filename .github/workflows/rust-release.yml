@@ -1,0 +1,72 @@
+# Rust 판 배포 파일 빌드: Linux AppImage, Windows exe (zip)
+# 태그 rust-v* 를 올리거나 수동 실행하면 돈다. 결과는 Actions 산출물로 남고, 태그면 릴리스에 붙는다.
+name: rust-release
+
+on:
+  push:
+    tags: ["rust-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: 시스템 의존성
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools libfontconfig1-dev libxkbcommon-dev \
+            libwayland-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+      - name: AppImage 런타임
+        run: |
+          curl -fsSL -o runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          echo "APPIMAGE_RUNTIME=$PWD/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: 빌드
+        run: packaging/build_appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n2md-linux-x86_64
+          path: rust/dist/*.AppImage
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rust/dist/*.AppImage
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: 빌드
+        run: cargo build --profile dist -p n2md-gui -p n2md-cli
+      - name: 묶기
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $d = "dist/n2md-$v-windows-x86_64"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item target/dist/n2md-gui.exe, target/dist/n2md.exe, THIRD_PARTY_LICENSES.html, packaging/LICENSE-Slint-Royalty-free-2.0.md $d
+          Compress-Archive -Path $d -DestinationPath "$d.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n2md-windows-x86_64
+          path: rust/dist/*.zip
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rust/dist/*.zip

@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use unpdf::PdfParser;
 use unpdf::parser::raster::RasterOptions;
 use unpdf::render::RenderOptions;
+use unpdf::{ParseOptions, PdfParser};
 
 use super::{guard, ocr, tidy};
 use crate::{ConvertOptions, Converter, Error, Result};
@@ -121,15 +121,83 @@ fn ocr_pages(parser: &PdfParser, pages: u32) -> String {
     parts.join("\n\n")
 }
 
+/// 그림 자원 하나를 PNG 바이트로. JPEG 는 PNG 로 다시 쓰고, 읽지 못하는 형식(JPEG2000 등)은 None.
+fn to_png(res: &unpdf::Resource) -> Option<Vec<u8>> {
+    match res.mime_type.as_str() {
+        "image/png" => Some(res.data.clone()),
+        "image/jpeg" => {
+            let img =
+                image::load_from_memory_with_format(&res.data, image::ImageFormat::Jpeg).ok()?;
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+            Some(out.into_inner())
+        }
+        _ => None,
+    }
+}
+
+/// PDF 안 그림을 Python 판(pymupdf4llm)처럼 `<이름>_images/<파일명>-<쪽-1>-<번호>.png` 로 저장하고
+/// Markdown 의 그림 참조를 그 경로로 바꾼다. 경로는 입력 경로 기준이다(Python 판과 같음).
+fn export_images(path: &Path, doc: &unpdf::Document, md: &str, prefix: &str) -> String {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let file = path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = path.with_file_name(format!("{stem}_images"));
+    let mut md = md.to_string();
+    let mut counts: std::collections::HashMap<u32, usize> = Default::default();
+    for (id, res) in doc.resources() {
+        let reference = format!("]({prefix}{id})");
+        let saved = to_png(res).and_then(|png| {
+            let page = res.page.unwrap_or(1).saturating_sub(1);
+            let n = counts.entry(page).or_default();
+            let target = dir.join(format!("{file}-{page}-{n}.png"));
+            *n += 1;
+            std::fs::create_dir_all(&dir).ok()?;
+            std::fs::write(&target, png).ok()?;
+            Some(target)
+        });
+        md = match saved {
+            Some(t) => md.replace(
+                &reference,
+                &format!("]({})", t.to_string_lossy().replace('\\', "/")),
+            ),
+            // 저장하지 못한 그림은 참조 줄을 지운다
+            None => md
+                .lines()
+                .filter(|l| !l.contains(&reference))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+    }
+    // 자원 목록에 없는 참조도 남기지 않는다
+    md.lines()
+        .filter(|l| !l.contains(&format!("]({prefix}")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn pdf_to_markdown(path: &Path) -> Result<String> {
-    let parser = PdfParser::open(path).map_err(|e| Error(format!("PDF 열기 실패: {e}")))?;
+    let parser = PdfParser::open_with_options(path, ParseOptions::default().with_resources(true))
+        .map_err(|e| Error(format!("PDF 열기 실패: {e}")))?;
     let pages = parser.page_count();
     let doc = parser
         .parse()
         .map_err(|e| Error(format!("PDF 해석 실패: {e}")))?;
-    let md = unpdf::render::to_markdown(&doc, &RenderOptions::default())
+    // 자원 id 와 겹치지 않을 자리표 접두어
+    let prefix = "n2md-image://";
+    let opts = RenderOptions {
+        image_path_prefix: prefix.into(),
+        ..Default::default()
+    };
+    let md = unpdf::render::to_markdown(&doc, &opts)
         .map_err(|e| Error(format!("PDF 변환 실패: {e}")))?;
     if !is_text_sparse(&md, pages as usize) {
+        let md = export_images(path, &doc, &md, prefix);
         return Ok(tidy(&untable_lists(&md)));
     }
     if !ocr::available() {
@@ -138,6 +206,7 @@ pub fn pdf_to_markdown(path: &Path) -> Result<String> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let note = ocr::missing_message(&name);
+        let md = export_images(path, &doc, &md, prefix);
         return Ok(if md.trim().is_empty() {
             note
         } else {

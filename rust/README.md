@@ -1,4 +1,4 @@
-# n2md Rust 판 (3단계: Python 없이 전 형식 변환)
+# n2md Rust 판 (4단계: 그림 내보내기·패키징·로컬 LLM)
 
 | 크레이트 | 내용 |
 |---|---|
@@ -19,7 +19,10 @@
 | .png .jpg .jpeg .tiff .bmp | 시스템 `tesseract` 실행 파일 호출. 설치된 언어 전부(`osd` 제외) 사용 | |
 | URL | 받아서 HTML 변환 | ureq 3 (MIT/Apache-2.0) |
 
-- `--model` 을 주면 변환 뒤 Gemini 로 다듬는다. 키는 `GEMINI_API_KEY` 환경변수에서만 읽는다. 키가 없거나 호출이 실패하면 경고를 내고 원문을 저장한다. Python 판 기본 모델 `gemini-1.5-flash` 는 서비스가 끝나 기본값을 `gemini-2.5-flash` 로 둔다(빈 `--model` 은 다듬지 않음, Python 판과 같음).
+- `--model` 을 주면 변환 뒤 LLM 으로 다듬는다. 빈 `--model` 은 다듬지 않는다(Python 판과 같음). 실패하면 경고를 내고 원문을 저장한다.
+  - 로컬(기본): OpenAI 호환 `/v1/chat/completions` 를 부른다. Ollama, llama.cpp `llama-server`, LM Studio 에서 쓸 수 있다. 모델은 앱에 넣지 않는다. `--model local` 이면 `N2MD_LLM_MODEL`(기본 `gemma4:e2b`)을, 그 밖의 이름이면 그 이름을 모델로 보낸다. 주소는 `N2MD_LLM_URL`(기본 `http://localhost:11434/v1`), 키가 필요한 서버는 `N2MD_LLM_API_KEY`.
+  - Gemini: 이름이 `gemini` 로 시작하면 Gemini REST 를 부른다(예: `--model gemini-2.5-flash`). 키는 `GEMINI_API_KEY` 환경변수에서만 읽는다. Python 판 기본 모델 `gemini-1.5-flash` 는 서비스가 끝났다.
+- PDF 안 그림은 Python 판처럼 PDF 옆 `<이름>_images/<파일명>-<쪽-1>-<번호>.png` 로 저장하고 링크한다(JPEG 는 PNG 로 다시 쓴다, 64px 미만 그림은 뺀다). 그림이 없으면 폴더를 만들지 않는다.
 - OCR 은 libtesseract 링크(leptess) 대신 실행 파일 호출을 쓴다. leptess 는 Windows 에서 tesseract·leptonica 를 vcpkg 로 빌드해 DLL 을 함께 배포해야 한다. 실행 파일 호출은 UB Mannheim 설치판만 있으면 되고(`C:\Program Files\Tesseract-OCR` 자동 탐색, `N2MD_TESSERACT` 로 지정 가능), 없어도 n2md 는 뜨며 Python 판과 같은 설치 안내를 결과에 쓴다. `~/tessdata` 에 언어 팩이 있으면 `TESSDATA_PREFIX` 로 쓴다.
 - Python 브리지는 기본 경로에서 뺐다. `N2MD_PY_FALLBACK=1` 이면 Rust 변환이 실패할 때만 `main.py` 로 다시 시도한다.
 - `.txt` 는 Rust 판에서만 변환된다 (Python 판 미지원). GUI 확장자 목록에는 넣지 않았다.
@@ -29,7 +32,10 @@
 |---|---|---|
 | `N2MD_PY_FALLBACK` | `1` 이면 Rust 변환 실패 시 Python 브리지로 다시 시도 | 끔 |
 | `N2MD_TESSERACT` | tesseract 실행 파일 | PATH, Windows 기본 설치 경로 |
-| `GEMINI_API_KEY` | `--model` 다듬기용 키 | 없음 |
+| `N2MD_LLM_URL` | 로컬 LLM 서버 주소 | `http://localhost:11434/v1` |
+| `N2MD_LLM_MODEL` | `--model local` 일 때 모델 | `gemma4:e2b` |
+| `N2MD_LLM_API_KEY` | 로컬 서버 키 (선택) | 없음 |
+| `GEMINI_API_KEY` | Gemini 키 | 없음 |
 | `N2MD_PYTHON` | 대체 경로용 Python 실행 파일 | 저장소의 `venv`, `.venv`, `python3`, `python` 중 `import typer, converters` 가 되는 첫 번째 |
 | `N2MD_PY_ROOT` | `main.py` 가 있는 폴더 | 실행 파일 위치·현재 폴더에서 위로 찾음 |
 
@@ -54,6 +60,26 @@ target/release/n2md convert 문서.hwpx --output 결과.md
 | opt z, fat LTO, cgu 1 | 22.3MB | 33.3MB | 약 9분 | 0.24초 / 1.75초 |
 
 크기 대부분은 rhwp 다(rhwp 단독 시험 바이너리 24MB). rhwp 는 이미 `default-features = false` 이고 더 끌 기능이 없다.
+
+## 패키징
+
+| 대상 | 파일 | 상태 |
+|---|---|---|
+| Linux AppImage | `packaging/build_appimage.sh` | `APPIMAGE_RUNTIME=<type2 런타임> packaging/build_appimage.sh` → `dist/n2md-<버전>-x86_64.AppImage`. 인자가 `convert` 면 CLI, 아니면 GUI |
+| Flatpak | `packaging/io.github.from104.n2md.yml` | 미리 빌드한 dist 바이너리를 넣는 방식, tesseract 모듈 포함. 빌드 시험은 하지 않았다 |
+| Windows | `cargo build --profile dist --target x86_64-pc-windows-gnu` | 리눅스에서 mingw-w64 로 크로스 빌드. 결과 exe 는 Windows 시스템 DLL 만 쓴다(GUI 30.0MB, CLI 21.7MB). Windows 에서 실행해 보지는 않았다. CI(MSVC)는 `.github/workflows/rust-release.yml` |
+| 데스크톱 항목 | `packaging/io.github.from104.n2md.desktop`, `.metainfo.xml`, `n2md.png`, `n2md.ico` | |
+
+창 아이콘은 `packaging/n2md.png` 를 바이너리에 넣어 쓴다.
+
+## 라이선스 표기
+
+- n2md: MIT.
+- Slint 는 Royalty-free Desktop, Mobile, and Web Applications License 2.0 으로 쓴다. 이 라이선스 2(a) 조건에 따라 GUI 사이드바의 "정보" 화면에 `AboutSlint` 위젯을 표시한다. 원문은 `packaging/LICENSE-Slint-Royalty-free-2.0.md` 이며 AppImage 의 `usr/share/doc/n2md/` 에 함께 넣는다.
+- 그 밖의 크레이트: `THIRD_PARTY_LICENSES.html` (`cargo about generate about.hbs -o THIRD_PARTY_LICENSES.html` 로 다시 만든다. Slint 크레이트는 라이선스 파일이 크레이트에 없어 이 목록에서 빠지고 위 원문으로 대신한다).
+- rhwp 가 쓰는 JPEG 부호기·해독기(rhwp-jpeg-encoder, rhwp-zune-jpeg)는 IJG 라이선스를 함께 따른다: this software is based in part on the work of the Independent JPEG Group.
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
 
 ## 파일 드롭
 

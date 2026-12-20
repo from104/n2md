@@ -1,5 +1,5 @@
 // n2md GUI (gui_qt.py 화면 이식)
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, AboutSlint } from "std-widgets.slint";
 
 export struct Item {
     path: string,
@@ -170,6 +170,7 @@ component SidebarButton inherits Rectangle {
     in property <string> text;
     in property <bool> folder;
     in property <bool> active;
+    in property <bool> info;
     callback clicked();
     height: 48px;
     border-radius: 12px;
@@ -177,10 +178,24 @@ component SidebarButton inherits Rectangle {
     HorizontalLayout {
         padding-left: 16px;
         spacing: 10px;
-        KindIcon {
+        if !root.info: KindIcon {
             y: (parent.height - self.height) / 2;
             folder: root.folder;
             tint: root.active ? white : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+        }
+        if root.info: Rectangle {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            border-width: 2px;
+            border-color: root.active ? white : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+            Text {
+                text: "i";
+                font-size: 13px;
+                font-weight: 700;
+                color: parent.border-color;
+            }
         }
         Text {
             text: root.text;
@@ -397,6 +412,7 @@ component ProgressLine inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "n2md - Nothing to Markdown";
+    icon: @image-url("../../packaging/n2md.png");
     preferred-width: 1200px;
     preferred-height: 860px;
     min-width: 850px;
@@ -516,6 +532,13 @@ export component AppWindow inherits Window {
                     clicked => { root.page = 1; }
                 }
                 Rectangle { vertical-stretch: 1; }
+                SidebarButton {
+                    text: "정보";
+                    info: true;
+                    active: root.page == 2;
+                    clicked => { root.page = 2; }
+                }
+                Rectangle { height: 8px; }
                 Rectangle { height: 1px; background: Theme.border; }
                 Rectangle { height: 12px; }
                 Text {
@@ -657,6 +680,61 @@ export component AppWindow inherits Window {
                         font-weight: 700;
                         enabled: !root.converting;
                         clicked => { root.start-folder(); }
+                    }
+                }
+
+            // 정보 (Slint Royalty-free 라이선스 2(a): AboutSlint 를 정보 화면에 표시)
+            if root.page == 2: VerticalLayout {
+                    vertical-stretch: 3;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 20px;
+                    padding-bottom: 12px;
+                    spacing: 12px;
+                    Text {
+                        text: "정보";
+                        font-size: 22px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                    }
+                    Card {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 8px;
+                            Text {
+                                text: "n2md - Nothing to Markdown " + root.version;
+                                font-size: 18px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: "HWP·HWPX·PDF·DOCX·PPTX·XLSX·XLS·CSV·EPUB·HTML·ODT·RTF·TXT·이미지 → Markdown";
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "라이선스: MIT. 함께 배포하는 라이브러리의 라이선스는 THIRD_PARTY_LICENSES.html 에 있다.";
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "변환: rhwp, markitdown-core, unpdf (MIT) · OCR: Tesseract (설치 필요, Apache-2.0)";
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                            }
+                            Rectangle { height: 8px; }
+                            Rectangle {
+                                background: white;
+                                border-radius: 12px;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    padding: 12px;
+                                    AboutSlint { }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
                     }
                 }
 
