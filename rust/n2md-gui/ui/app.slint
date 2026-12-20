@@ -292,13 +292,14 @@ component Segment inherits Rectangle {
 
 component Chip inherits Rectangle {
     in property <string> text;
+    in property <bool> muted;
     height: 22px;
     width: t.preferred-width + 16px;
     border-radius: 11px;
-    background: Theme.accent-soft;
+    background: root.muted ? Theme.raised : Theme.accent-soft;
     t := Text {
         text: root.text;
-        color: Theme.accent;
+        color: root.muted ? Theme.text-dim : Theme.accent;
         font-size: 11px;
         font-weight: 600;
         horizontal-alignment: center;
@@ -582,7 +583,8 @@ component OptionsCard inherits Card {
     in property <string> output-placeholder;
     callback browse();
     // 확장자·하위 폴더
-    in property <[ExtItem]> exts;
+    in property <[string]> ext-chips;
+    in property <int> ext-more;
     in-out property <bool> include-subfolders;
     callback subfolders-toggled();
     callback edit-exts();
@@ -609,20 +611,24 @@ component OptionsCard inherits Card {
         if root.folder-mode: OptRow {
             label: "확장자";
             divider: false;
-            Rectangle {
+            HorizontalLayout {
                 horizontal-stretch: 1;
-                clip: true;
-                HorizontalLayout {
-                    spacing: 4px;
-                    alignment: start;
-                    for e in root.exts: Rectangle {
-                        width: e.checked ? c.width : 0px;
-                        visible: e.checked;
-                        c := Chip {
-                            y: (parent.height - self.height) / 2;
-                            text: e.name;
-                        }
-                    }
+                spacing: 4px;
+                alignment: start;
+                for name in root.ext-chips: Chip {
+                    y: (parent.height - self.height) / 2;
+                    text: name;
+                }
+                if root.ext-more > 0: Chip {
+                    y: (parent.height - self.height) / 2;
+                    muted: true;
+                    text: "+" + root.ext-more;
+                }
+                if root.ext-chips.length == 0: Text {
+                    text: "고른 확장자 없음";
+                    color: Theme.warn;
+                    font-size: 12px;
+                    vertical-alignment: center;
                 }
             }
             LinkButton {
@@ -830,6 +836,9 @@ export component AppWindow inherits Window {
     in-out property <string> folder-output;
     in-out property <bool> include-subfolders: false;
     in property <[ExtItem]> exts;
+    // 옵션 행 칩: 고른 확장자 앞 10개, 나머지 개수 (Rust 가 채운다)
+    in property <[string]> ext-chips;
+    in property <int> ext-more;
 
     in-out property <bool> llm-enabled;
     in-out property <int> llm-backend;
@@ -1029,7 +1038,8 @@ export component AppWindow inherits Window {
             }
             OptionsCard {
                 folder-mode: true;
-                exts: root.exts;
+                ext-chips: root.ext-chips;
+                ext-more: root.ext-more;
                 include-subfolders <=> root.include-subfolders;
                 subfolders-toggled => { root.subfolders-toggled(); }
                 edit-exts => { ext-popup.show(); }

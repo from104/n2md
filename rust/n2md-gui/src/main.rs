@@ -236,10 +236,19 @@ fn selected_exts() -> Vec<String> {
         .collect()
 }
 
+/// 옵션 행에 보일 확장자 칩: 고른 것 앞 10개와 나머지 개수.
+const EXT_CHIPS: usize = 10;
+fn refresh_ext_summary(ui: &AppWindow, exts: &[String]) {
+    let shown: Vec<SharedString> = exts.iter().take(EXT_CHIPS).map(|e| e.into()).collect();
+    ui.set_ext_chips(ModelRc::new(VecModel::from(shown)));
+    ui.set_ext_more(exts.len().saturating_sub(EXT_CHIPS) as i32);
+}
+
 /// 대기 중인 폴더마다 변환 대상 파일 수를 배지에 표시한다.
 fn rescan_folders(ui: &AppWindow) {
     let s = st();
     let exts = selected_exts();
+    refresh_ext_summary(ui, &exts);
     let recursive = ui.get_include_subfolders();
     for i in 0..s.folder.row_count() {
         let mut row = s.folder.row_data(i).unwrap();
@@ -838,6 +847,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_exts(ModelRc::from(state.exts.clone()));
     ui.set_log_lines(ModelRc::from(state.log.clone()));
     STATE.with(|s| s.set(state).ok().expect("상태 중복 초기화"));
+    refresh_ext_summary(&ui, &selected_exts());
 
     let theme = ui.global::<Theme>();
     theme.set_dark(detect_dark());
