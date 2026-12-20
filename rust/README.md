@@ -21,6 +21,9 @@
 
 - `--model` 을 주면 변환 뒤 LLM 으로 다듬는다. 빈 `--model` 은 다듬지 않는다(Python 판과 같음). 실패하면 경고를 내고 원문을 저장한다.
   - 로컬(기본): OpenAI 호환 `/v1/chat/completions` 를 부른다. Ollama, llama.cpp `llama-server`, LM Studio 에서 쓸 수 있다. 모델은 앱에 넣지 않는다. `--model local` 이면 `N2MD_LLM_MODEL`(기본 `gemma4:e2b`)을, 그 밖의 이름이면 그 이름을 모델로 보낸다. 주소는 `N2MD_LLM_URL`(기본 `http://localhost:11434/v1`), 키가 필요한 서버는 `N2MD_LLM_API_KEY`.
+    - LM Studio: `N2MD_LLM_URL=http://localhost:1234/v1`, 모델 `google/gemma-4-e2b` 로 실측했다. Ollama 기본값(`gemma4:e2b`, 11434)은 실제 Ollama 로는 시험하지 않았다.
+    - 로컬 백엔드는 문서를 2500자(`N2MD_LLM_CHUNK`) 안팎 조각으로 나눠 보낸다. 표·그림 덩어리는 보내지 않는다. 결과의 낱말이 원문과 다르거나 링크가 빠진 조각은 원문을 쓰고 경고를 낸다.
+    - 생각 모드 끄기(`reasoning_effort: none`, `chat_template_kwargs.enable_thinking: false`)를 함께 보낸다. 서버가 400 으로 거절하면 빼고 다시 보낸다.
   - Gemini: 이름이 `gemini` 로 시작하면 Gemini REST 를 부른다(예: `--model gemini-2.5-flash`). 키는 `GEMINI_API_KEY` 환경변수에서만 읽는다. Python 판 기본 모델 `gemini-1.5-flash` 는 서비스가 끝났다.
 - PDF 안 그림은 Python 판처럼 PDF 옆 `<이름>_images/<파일명>-<쪽-1>-<번호>.png` 로 저장하고 링크한다(JPEG 는 PNG 로 다시 쓴다, 64px 미만 그림은 뺀다). 그림이 없으면 폴더를 만들지 않는다.
 - OCR 은 libtesseract 링크(leptess) 대신 실행 파일 호출을 쓴다. leptess 는 Windows 에서 tesseract·leptonica 를 vcpkg 로 빌드해 DLL 을 함께 배포해야 한다. 실행 파일 호출은 UB Mannheim 설치판만 있으면 되고(`C:\Program Files\Tesseract-OCR` 자동 탐색, `N2MD_TESSERACT` 로 지정 가능), 없어도 n2md 는 뜨며 Python 판과 같은 설치 안내를 결과에 쓴다. `~/tessdata` 에 언어 팩이 있으면 `TESSDATA_PREFIX` 로 쓴다.
@@ -35,6 +38,7 @@
 | `N2MD_LLM_URL` | 로컬 LLM 서버 주소 | `http://localhost:11434/v1` |
 | `N2MD_LLM_MODEL` | `--model local` 일 때 모델 | `gemma4:e2b` |
 | `N2MD_LLM_API_KEY` | 로컬 서버 키 (선택) | 없음 |
+| `N2MD_LLM_CHUNK` | 로컬 LLM 한 번에 보낼 글자 수 | 2500 |
 | `GEMINI_API_KEY` | Gemini 키 | 없음 |
 | `N2MD_PYTHON` | 대체 경로용 Python 실행 파일 | 저장소의 `venv`, `.venv`, `python3`, `python` 중 `import typer, converters` 가 되는 첫 번째 |
 | `N2MD_PY_ROOT` | `main.py` 가 있는 폴더 | 실행 파일 위치·현재 폴더에서 위로 찾음 |
@@ -60,6 +64,10 @@ target/release/n2md convert 문서.hwpx --output 결과.md
 | opt z, fat LTO, cgu 1 | 22.3MB | 33.3MB | 약 9분 | 0.24초 / 1.75초 |
 
 크기 대부분은 rhwp 다(rhwp 단독 시험 바이너리 24MB). rhwp 는 이미 `default-features = false` 이고 더 끌 기능이 없다.
+
+## GUI 의 LLM 다듬기
+
+단일 파일·폴더 일괄 페이지에 "LLM 으로 다듬기" 카드가 있다. 켜면 백엔드(로컬 OpenAI 호환 / Gemini)를 고르고, 로컬이면 서버 주소와 모델 이름을 적는다. "Ollama"·"LM Studio" 단추는 기본 주소(11434·1234)를 채운다. 설정은 `~/.config/n2md/settings.json`(Windows `%APPDATA%\n2md\settings.json`)에 저장한다. API 키는 저장하지 않고 `GEMINI_API_KEY` 환경변수만 쓴다. 키가 없으면 카드와 로그에 알린다. 다듬기 경고는 진행 상황 로그에 나온다.
 
 ## 패키징
 

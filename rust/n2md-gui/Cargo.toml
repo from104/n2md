@@ -13,6 +13,7 @@ path = "src/main.rs"
 n2md-core.workspace = true
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
 rfd = "0.17"
+serde_json = "1"
 
 [build-dependencies]
 slint-build = "=1.19.1"

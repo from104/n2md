@@ -25,14 +25,17 @@ impl<C: Converter + 'static> Converter for Pipeline<C> {
     }
 
     fn convert(&self, input: &str, opts: &ConvertOptions) -> Result<String> {
-        let plain = ConvertOptions { model: None };
+        let plain = ConvertOptions::default();
         match self.0.convert(input, &plain) {
             Ok(md) => Ok(
                 match opts.model.as_deref().filter(|m| !m.trim().is_empty()) {
                     Some(model) => {
-                        let (out, warn) = llm::polish(&md, model);
+                        let (out, warn) = llm::polish(&md, model, opts.llm_url.as_deref());
                         if let Some(w) = warn {
-                            eprintln!("경고: {w}");
+                            match &opts.warnings {
+                                Some(sink) => sink.lock().unwrap().push(w),
+                                None => eprintln!("경고: {w}"),
+                            }
                         }
                         out
                     }

@@ -51,7 +51,10 @@ fn url_output_name(url: &str) -> PathBuf {
 }
 
 fn run(input: String, output: Option<PathBuf>, model: Option<String>) -> Result<String, String> {
-    let opts = ConvertOptions { model };
+    let opts = ConvertOptions {
+        model,
+        ..Default::default()
+    };
     let (markdown, output) = if is_url(&input) {
         let out = output.unwrap_or_else(|| url_output_name(&input));
         (n2md_core::url_converter().convert(&input, &opts), out)

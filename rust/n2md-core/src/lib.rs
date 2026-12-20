@@ -66,6 +66,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct ConvertOptions {
     /// LLM 다듬기 모델 이름 (Python 판 --model). None 이면 다듬지 않는다.
     pub model: Option<String>,
+    /// 로컬 LLM 서버 주소. None 이면 `N2MD_LLM_URL` 또는 기본값.
+    pub llm_url: Option<String>,
+    /// 다듬기 경고를 모을 곳 (GUI 로그용). None 이면 stderr 로 낸다.
+    pub warnings: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
 }
 
 pub trait Converter: Send + Sync {

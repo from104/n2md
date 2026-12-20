@@ -3442,6 +3442,7 @@ version = "0.1.0"
 dependencies = [
  "n2md-core",
  "rfd",
+ "serde_json",
  "slint",
  "slint-build",
 ]

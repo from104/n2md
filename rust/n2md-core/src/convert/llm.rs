@@ -27,7 +27,8 @@ pub const DEFAULT_LOCAL_MODEL: &str = "gemma4:e2b";
 pub const DEFAULT_LOCAL_URL: &str = "http://localhost:11434/v1";
 
 /// 다듬은 결과와 경고(있으면)를 돌려준다.
-pub fn polish(md: &str, model: &str) -> (String, Option<String>) {
+/// `url` 은 로컬 서버 주소 (None 이면 `N2MD_LLM_URL` 또는 기본값).
+pub fn polish(md: &str, model: &str, url: Option<&str>) -> (String, Option<String>) {
     let m = model.trim();
     if m.to_ascii_lowercase().starts_with("gemini") {
         polish_gemini(md, m)
@@ -40,7 +41,7 @@ pub fn polish(md: &str, model: &str) -> (String, Option<String>) {
         } else {
             m.to_string()
         };
-        polish_local(md, &name)
+        polish_local(md, &name, url)
     }
 }
 
@@ -52,71 +53,243 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
-/// OpenAI 호환 chat/completions 호출
-pub fn polish_local(md: &str, model: &str) -> (String, Option<String>) {
-    let base = std::env::var("N2MD_LLM_URL").unwrap_or_else(|_| DEFAULT_LOCAL_URL.into());
+/// 로컬 소형 모델용 지시. 내용을 바꾸지 말고 서식만 고치게 한다.
+/// Gemma 4 E2B 실측: Python 판 지시문을 쓰면 제목을 지어 넣거나 줄을 빼고 문장을 고쳤다.
+const LOCAL_SYSTEM: &str = "You clean up Markdown produced by a document converter. Fix only Markdown formatting: \
+broken tables, list markers, heading levels, stray whitespace, broken line wraps. Do NOT add, remove, summarize, \
+translate or reword any text. Keep every word, number and line of the original, in the same order. \
+Do not add headings. Output only the Markdown, without code fences or comments.";
+
+/// 한 번에 보내는 글자 수 기본값. 한글 Markdown 은 Gemma 토큰 하나에 약 1.5자이고
+/// 답도 같은 길이라, 2500자면 문맥 4096 토큰(Ollama 기본)에도 들어간다.
+const DEFAULT_CHUNK_CHARS: usize = 2500;
+
+/// OpenAI 호환 chat/completions 호출. 긴 문서는 조각으로 나눠 보낸다.
+pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option<String>) {
+    let base = url
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("N2MD_LLM_URL").ok())
+        .unwrap_or_else(|| DEFAULT_LOCAL_URL.into());
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-    let body = json!({
-        "model": model,
-        "temperature": 0.2,
-        "stream": false,
-        "messages": [ { "role": "user", "content": prompt(md) } ],
-    });
-    let mut req = agent().post(&url);
-    // llama-server --api-key 등 키가 필요한 서버용 (선택)
-    let key = std::env::var("N2MD_LLM_API_KEY")
+    let budget = std::env::var("N2MD_LLM_CHUNK")
         .ok()
-        .filter(|k| !k.is_empty());
-    if let Some(k) = &key {
-        req = req.header("Authorization", &format!("Bearer {k}"));
-    }
-    let mut resp = match req.send_json(&body) {
-        Ok(r) => r,
-        Err(e) => {
-            return (
-                md.to_string(),
-                Some(format!(
-                    "로컬 LLM 연결 실패 ({}): {base} 에 서버가 떠 있는지 확인",
-                    err_kind(&e)
-                )),
-            );
-        }
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n >= 200)
+        .unwrap_or(DEFAULT_CHUNK_CHARS);
+    let (body, images) = stash_images(md);
+    let chunks = split_chunks(&body, budget);
+    let mut client = LocalClient {
+        url,
+        base,
+        model: model.to_string(),
+        key: std::env::var("N2MD_LLM_API_KEY")
+            .ok()
+            .filter(|k| !k.is_empty()),
+        no_think: true,
     };
-    let status = resp.status().as_u16();
-    let v: Value = match resp.body_mut().read_json() {
-        Ok(v) => v,
-        Err(_) => {
-            return (
-                md.to_string(),
-                Some(format!("로컬 LLM 다듬기 실패: HTTP {status}")),
-            );
+    let mut out = Vec::with_capacity(chunks.len());
+    let (mut sent, mut kept) = (0usize, 0usize);
+    for (c, is_table) in &chunks {
+        if *is_table || c.trim().is_empty() {
+            out.push(c.clone());
+            continue;
         }
-    };
-    if status != 200 {
-        let msg = v["error"]["message"]
-            .as_str()
-            .or(v["error"].as_str())
-            .unwrap_or("")
-            .chars()
-            .take(200)
-            .collect::<String>();
-        return (
-            md.to_string(),
-            Some(format!("로컬 LLM 다듬기 실패: HTTP {status} {msg}")),
-        );
+        sent += 1;
+        match client.polish_chunk(c) {
+            Ok(t) if same_words(c, &t) && same_links(c, &t) => out.push(t),
+            Ok(_) => {
+                kept += 1;
+                out.push(c.clone());
+            }
+            // 첫 조각부터 실패하면 서버 문제로 보고 멈춘다
+            Err(e) if sent == 1 => return (md.to_string(), Some(e)),
+            Err(_) => {
+                kept += 1;
+                out.push(c.clone());
+            }
+        }
     }
-    let text = v["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
-    let text = strip_fence(&text);
-    if text.trim().is_empty() {
-        return (
-            md.to_string(),
-            Some("로컬 LLM 결과가 비어 원문을 씀".into()),
-        );
+    let text = restore_images(&out.join("\n\n"), &images);
+    let warn = (kept > 0)
+        .then(|| format!("로컬 LLM: {sent}개 조각 중 {kept}개는 낱말이 바뀌어 원문을 씀"));
+    (text, warn)
+}
+
+struct LocalClient {
+    url: String,
+    base: String,
+    model: String,
+    key: Option<String>,
+    /// 생각 모드 끄기 요청을 보낼지. 서버가 거절하면 끈다.
+    no_think: bool,
+}
+
+impl LocalClient {
+    fn polish_chunk(&mut self, chunk: &str) -> Result<String, String> {
+        loop {
+            let mut body = json!({
+                "model": self.model,
+                "temperature": 0,
+                "stream": false,
+                "messages": [
+                    { "role": "system", "content": LOCAL_SYSTEM },
+                    { "role": "user", "content": chunk },
+                ],
+            });
+            if self.no_think {
+                // Gemma 4 는 생각 모드가 켜져 있으면 5~8배 느리다. 결과 품질은 같았다.
+                // LM Studio·Ollama 는 reasoning_effort, llama-server 는 chat_template_kwargs 를 본다.
+                body["reasoning_effort"] = json!("none");
+                body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+            }
+            let mut req = agent().post(&self.url);
+            if let Some(k) = &self.key {
+                req = req.header("Authorization", &format!("Bearer {k}"));
+            }
+            let mut resp = req.send_json(&body).map_err(|e| {
+                format!(
+                    "로컬 LLM 연결 실패 ({}): {} 에 서버가 떠 있는지 확인",
+                    err_kind(&e),
+                    self.base
+                )
+            })?;
+            let status = resp.status().as_u16();
+            let v: Value = resp
+                .body_mut()
+                .read_json()
+                .map_err(|_| format!("로컬 LLM 다듬기 실패: HTTP {status}"))?;
+            if status == 400 && self.no_think {
+                // 모르는 필드를 거절하는 서버면 빼고 다시 보낸다
+                self.no_think = false;
+                continue;
+            }
+            if status != 200 {
+                let msg = v["error"]["message"]
+                    .as_str()
+                    .or(v["error"].as_str())
+                    .unwrap_or("")
+                    .chars()
+                    .take(200)
+                    .collect::<String>();
+                return Err(format!("로컬 LLM 다듬기 실패: HTTP {status} {msg}"));
+            }
+            let choice = &v["choices"][0];
+            if choice["finish_reason"]
+                .as_str()
+                .is_some_and(|r| r != "stop")
+            {
+                return Err("로컬 LLM 답이 중간에 끊김".into());
+            }
+            let text = strip_fence(choice["message"]["content"].as_str().unwrap_or(""));
+            if text.trim().is_empty() {
+                return Err("로컬 LLM 결과가 비어 원문을 씀".into());
+            }
+            return Ok(text);
+        }
     }
-    (text, None)
+}
+
+/// 낱말(글자·숫자 덩어리)이 원문과 똑같이 남았는지 본다. 서식만 고쳤다면 낱말은 그대로다.
+/// 실측에서 모델이 제목 줄을 지우거나 머리행을 지어 넣는 일이 있어 길이 비교로는 모자랐다.
+fn same_words(a: &str, b: &str) -> bool {
+    fn words(s: &str) -> std::collections::HashMap<&str, usize> {
+        let mut m = std::collections::HashMap::new();
+        for w in s.split(|c: char| !c.is_alphanumeric()) {
+            // <br> 은 서식이라 셈에서 뺀다
+            if !w.is_empty() && w != "br" {
+                *m.entry(w).or_insert(0) += 1;
+            }
+        }
+        m
+    }
+    words(a) == words(b)
+}
+
+/// 원문의 링크 주소가 결과에 모두 남아 있는지 본다.
+fn same_links(a: &str, b: &str) -> bool {
+    a.split("](")
+        .skip(1)
+        .filter_map(|x| x.split(')').next())
+        .all(|u| b.contains(u))
+}
+
+/// `(data:image/...;base64,...)` 는 모델에 보내지 않고 자리표로 바꿔 둔다.
+fn stash_images(md: &str) -> (String, Vec<String>) {
+    let mut out = String::with_capacity(md.len());
+    let mut imgs = Vec::new();
+    let mut rest = md;
+    while let Some(p) = rest.find("](data:") {
+        let after = &rest[p + 2..];
+        let Some(end) = after.find(')') else { break };
+        out.push_str(&rest[..p + 2]);
+        out.push_str(&format!("n2md-img-{})", imgs.len()));
+        imgs.push(after[..end].to_string());
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    (out, imgs)
+}
+
+fn restore_images(md: &str, imgs: &[String]) -> String {
+    let mut s = md.to_string();
+    for (i, data) in imgs.iter().enumerate().rev() {
+        s = s.replace(&format!("](n2md-img-{i})"), &format!("]({data})"));
+    }
+    s
+}
+
+/// 빈 줄 단위 덩어리를 budget 글자 안으로 모은다. 코드 울타리는 가르지 않는다.
+/// 표·그림 덩어리는 따로 떼어 `true` 로 표시하고 모델에 보내지 않는다
+/// (그림 줄은 모델이 지운다).
+/// (Gemma 4 E2B 실측: 복잡한 표에서 머리행을 지어 넣고 칸을 합치거나 숫자를 뺐다).
+fn split_chunks(md: &str, budget: usize) -> Vec<(String, bool)> {
+    let mut blocks: Vec<String> = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    let mut in_fence = false;
+    for line in md.lines() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+        }
+        if line.trim().is_empty() && !in_fence {
+            if !cur.is_empty() {
+                blocks.push(cur.join("\n"));
+                cur.clear();
+            }
+        } else {
+            cur.push(line);
+        }
+    }
+    if !cur.is_empty() {
+        blocks.push(cur.join("\n"));
+    }
+    let len = |s: &str| s.chars().count();
+    let mut chunks: Vec<(String, bool)> = Vec::new();
+    let mut acc = String::new();
+    for b in blocks {
+        if b.lines().any(|l| {
+            let t = l.trim_start();
+            t.starts_with('|') || t.contains("![")
+        }) {
+            if !acc.is_empty() {
+                chunks.push((std::mem::take(&mut acc), false));
+            }
+            chunks.push((b, true));
+            continue;
+        }
+        if !acc.is_empty() && len(&acc) + len(&b) + 2 > budget {
+            chunks.push((std::mem::take(&mut acc), false));
+        }
+        if !acc.is_empty() {
+            acc.push_str("\n\n");
+        }
+        acc.push_str(&b);
+    }
+    if !acc.is_empty() {
+        chunks.push((acc, false));
+    }
+    chunks
 }
 
 /// 모델이 결과 전체를 ```markdown 울타리로 감싸 돌려주면 벗긴다.
@@ -220,6 +393,34 @@ fn err_kind(e: &ureq::Error) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chunks_skip_tables_and_keep_order() {
+        let md = "# 제목\n\n문단 하나\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n둘\n\n셋";
+        let c = super::split_chunks(md, 12);
+        let tables: Vec<_> = c.iter().filter(|x| x.1).collect();
+        assert_eq!(tables.len(), 1);
+        assert!(tables[0].0.starts_with("| a | b |"));
+        let joined: Vec<_> = c.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(joined.join("\n\n"), md);
+        assert_eq!(super::split_chunks("가\n\n나", 10_000).len(), 1);
+    }
+
+    #[test]
+    fn word_guard() {
+        assert!(super::same_words("| 가 <br> 나 |", "| 가 나 |"));
+        assert!(super::same_words("1. 첫째\n둘째", "1. 첫째\n* 둘째"));
+        assert!(!super::same_words("Test Document\n\n본문", "본문"));
+        assert!(!super::same_words("본문", "## 요약\n본문"));
+    }
+
+    #[test]
+    fn images_roundtrip() {
+        let md = "a ![](data:image/png;base64,AAA) b ![x](data:image/jpeg;base64,BBB)";
+        let (s, imgs) = super::stash_images(md);
+        assert!(!s.contains("base64"));
+        assert_eq!(super::restore_images(&s, &imgs), md);
+    }
+
     #[test]
     fn fence() {
         assert_eq!(

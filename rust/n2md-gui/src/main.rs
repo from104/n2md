@@ -386,6 +386,118 @@ fn pick_folder(p: Poster, title: &'static str, make: fn(PathBuf) -> Msg) {
 
 const RULE: &str = "────────────────────────────────────────";
 
+// ── LLM 다듬기 설정 ─────────────────────────────────────────
+// 사용자 설정 파일에 저장한다. API 키는 저장하지 않는다 (환경변수만 쓴다).
+
+fn settings_path() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    };
+    base.map(|b| b.join("n2md").join("settings.json"))
+}
+
+fn load_settings(ui: &AppWindow) {
+    ui.set_gemini_key_ok(std::env::var("GEMINI_API_KEY").is_ok_and(|k| !k.trim().is_empty()));
+    let Some(v) = settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return;
+    };
+    let llm = &v["llm"];
+    if let Some(b) = llm["enabled"].as_bool() {
+        ui.set_llm_enabled(b);
+    }
+    if let Some(b) = llm["backend"].as_str() {
+        ui.set_llm_backend(if b == "gemini" { 1 } else { 0 });
+    }
+    let text = |k: &str| {
+        llm[k]
+            .as_str()
+            .filter(|t| !t.trim().is_empty())
+            .map(SharedString::from)
+    };
+    if let Some(t) = text("url") {
+        ui.set_llm_url(t);
+    }
+    if let Some(t) = text("model") {
+        ui.set_llm_model(t);
+    }
+    if let Some(t) = text("gemini_model") {
+        ui.set_gemini_model(t);
+    }
+}
+
+fn save_settings(ui: &AppWindow) {
+    let Some(path) = settings_path() else { return };
+    let v = serde_json::json!({
+        "llm": {
+            "enabled": ui.get_llm_enabled(),
+            "backend": if ui.get_llm_backend() == 1 { "gemini" } else { "local" },
+            "url": ui.get_llm_url().trim(),
+            "model": ui.get_llm_model().trim(),
+            "gemini_model": ui.get_gemini_model().trim(),
+        }
+    });
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(t) = serde_json::to_string_pretty(&v) {
+        let _ = std::fs::write(&path, t);
+    }
+}
+
+/// 화면 설정으로 변환 옵션을 만들고, 다듬기를 켰으면 로그에 남긴다.
+fn llm_options(ui: &AppWindow) -> ConvertOptions {
+    save_settings(ui);
+    if !ui.get_llm_enabled() {
+        return ConvertOptions::default();
+    }
+    let gemini = ui.get_llm_backend() == 1;
+    let model = if gemini {
+        let m = ui.get_gemini_model().trim().to_string();
+        if m.to_ascii_lowercase().starts_with("gemini") {
+            m
+        } else {
+            "gemini-2.5-flash".to_string()
+        }
+    } else {
+        let m = ui.get_llm_model().trim().to_string();
+        if m.is_empty() { "local".to_string() } else { m }
+    };
+    let url = ui.get_llm_url().trim().to_string();
+    if gemini {
+        log(ui, &format!("LLM 다듬기: Gemini ({model})"));
+        if !ui.get_gemini_key_ok() {
+            log(
+                ui,
+                "  주의: GEMINI_API_KEY 환경변수가 없어 다듬기 없이 원문을 저장한다",
+            );
+        }
+    } else {
+        log(ui, &format!("LLM 다듬기: 로컬 {url} ({model})"));
+    }
+    ConvertOptions {
+        model: Some(model),
+        llm_url: (!gemini && !url.is_empty()).then_some(url),
+        warnings: Some(Default::default()),
+    }
+}
+
+/// 변환 중 모인 다듬기 경고를 로그로 보낸다.
+fn drain_warnings(opts: &ConvertOptions, p: &Poster, indent: &str) {
+    if let Some(sink) = &opts.warnings {
+        for w in sink.lock().unwrap().drain(..) {
+            p.send(Msg::Log(format!("{indent}경고: {w}")));
+        }
+    }
+}
+
 fn start_single(ui: &AppWindow, p: Poster) {
     if ui.get_converting() {
         return;
@@ -407,10 +519,10 @@ fn start_single(ui: &AppWindow, p: Poster) {
         return;
     }
     let output = ui.get_single_output().to_string();
+    let opts = llm_options(ui);
     ui.set_converting(true);
     ui.set_progress(0.0);
     std::thread::spawn(move || {
-        let opts = ConvertOptions::default();
         let total = pending.len();
         p.send(Msg::Status("변환 중...".into(), ST_BUSY));
         p.send(Msg::Log(format!(
@@ -437,6 +549,7 @@ fn start_single(ui: &AppWindow, p: Poster) {
                     Ok(out) => {
                         ok += 1;
                         p.send(Msg::Log(format!("  ✓ {out}")));
+                        drain_warnings(&opts, &p, "    ");
                         p.send(Msg::FileDone(path.clone(), out));
                     }
                     Err(e) => {
@@ -489,10 +602,10 @@ fn start_folder(ui: &AppWindow, p: Poster) {
     }
     let output = ui.get_folder_output().to_string();
     let recursive = ui.get_include_subfolders();
+    let opts = llm_options(ui);
     ui.set_converting(true);
     ui.set_progress(0.0);
     std::thread::spawn(move || {
-        let opts = ConvertOptions::default();
         p.send(Msg::Status("일괄 변환 중...".into(), ST_BUSY));
         p.send(Msg::Log(format!(
             "\n{RULE}\n폴더 일괄 변환 시작 (총 {}개 폴더)\n{RULE}",
@@ -533,6 +646,7 @@ fn start_folder(ui: &AppWindow, p: Poster) {
                     Ok(out) => {
                         ok += 1;
                         p.send(Msg::Log(format!("    ✓ {out}")));
+                        drain_warnings(&opts, &p, "      ");
                     }
                     Err(e) => p.send(Msg::Log(format!("    ✗ {name}: {e}"))),
                 }
@@ -563,6 +677,7 @@ fn start_folder(ui: &AppWindow, p: Poster) {
 fn main() -> Result<(), slint::PlatformError> {
     let dnd_ok = choose_backend();
     let ui = AppWindow::new()?;
+    load_settings(&ui);
 
     let state = State {
         single: Rc::new(VecModel::default()),
@@ -776,5 +891,7 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
-    ui.run()
+    let r = ui.run();
+    save_settings(&ui);
+    r
 }
