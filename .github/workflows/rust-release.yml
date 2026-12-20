@@ -104,7 +104,15 @@ jobs:
           $p = "$PWD/spirv" -replace '\\','/'
           "SPIRV-Headers_ROOT=$p" | Out-File -Append $env:GITHUB_ENV
           "CXXFLAGS=-I$p/include" | Out-File -Append $env:GITHUB_ENV
+      # Visual Studio 생성기(다중 구성)에서는 ggml-vulkan 의 vulkan-shaders-gen 하위 프로젝트 설치 단계가
+      # cmake_install.cmake 를 못 찾고 실패한다. MSVC 환경을 켜고 Ninja 생성기로 빌드한다.
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
       - name: 빌드
+        env:
+          CMAKE_GENERATOR: Ninja
         run: cargo build --profile dist -p n2md-gui -p n2md-cli --features n2md-gui/embedded-llm-vulkan,n2md-cli/embedded-llm-vulkan
       - name: 묶기
         shell: pwsh
