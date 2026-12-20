@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<title>n2md 디자인 시안</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:"Noto Sans KR",system-ui,sans-serif;background:#0f1115;color:#e8eaef;padding:32px 28px 48px;line-height:1.6}
+header{max-width:1100px;margin:0 auto 28px}
+h1{font-size:22px;font-weight:700}
+.sub{color:#8c93a3;font-size:13px;margin-top:4px}
+nav{display:flex;gap:4px;background:#1f2228;border-radius:10px;padding:3px;width:max-content;margin-top:18px}
+nav button{all:unset;cursor:pointer;height:30px;padding:0 16px;border-radius:8px;font-size:13px;font-weight:500;color:#8c93a3;display:grid;place-items:center}
+nav button.on{background:#16181d;color:#e8eaef;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+section{max-width:1100px;margin:0 auto;display:none}
+section.on{display:block}
+.note{background:#16181d;border:1px solid rgba(255,255,255,.07);border-radius:16px;padding:16px 20px;font-size:13px;color:#8c93a3;margin-bottom:16px}
+.note b{color:#e8eaef}
+.note li{margin-left:18px}
+iframe{width:100%;border:0;border-radius:16px;background:#2a2d33;display:block}
+</style>
+</head>
+<body>
+<header>
+ <h1>n2md 디자인 시안</h1>
+ <p class="sub">색·모서리·글꼴은 UNIM 디자인 토큰(docs/branding/design-tokens.md)을 따른다. 2026-12-21</p>
+ <nav><button class="on" data-t="ui">화면 정돈안</button><button data-t="icon">앱 아이콘</button></nav>
+</header>
+
+<section id="ui" class="on">
+ <div class="note">
+  <b>화면 정돈안 (승인)</b>
+  <ul>
+   <li>사이드바를 없애고 모드는 머리줄 가운데 세그먼트로 옮긴다.</li>
+   <li>본문은 파일 목록과 옵션 카드 둘. 옵션은 설정 행(저장 위치, LLM 다듬기, 확장자, 하위 폴더)으로 묶는다.</li>
+   <li>목록 줄 40px, 상태는 오른쪽 글자 색으로만 보인다. 확장자는 칩 요약과 "변경" 팝업.</li>
+   <li>아래 동작줄에 진행 막대·요약·변환 단추. 로그는 접어 두고 서랍으로 연다.</li>
+  </ul>
+ </div>
+ <iframe src="ui-proposal.html" style="height:800px" title="화면 정돈안"></iframe>
+</section>
+
+<section id="icon">
+ <div class="note">
+  <b>앱 아이콘: B안 "# 머리표" 선택</b>
+  <ul>
+   <li>어두운 타일에 제목 기호 #와 정리된 글줄. 16px에서도 #가 남는다.</li>
+   <li>원본은 rust/packaging/n2md.svg, PNG·ICO 는 여기서 만든다.</li>
+  </ul>
+ </div>
+ <iframe src="icon-proposal.html" style="height:1360px" title="앱 아이콘 시안"></iframe>
+</section>
+
+<script>
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
+ document.querySelectorAll("nav button,section").forEach(e=>e.classList.remove("on"));
+ b.classList.add("on");document.getElementById(b.dataset.t).classList.add("on");
+}));
+</script>
+</body>
+</html>
