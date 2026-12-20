@@ -1,36 +1,48 @@
 //! Rust 변환기 모음과 Python 브리지 대체(폴백) 연결.
 
 pub mod hwp;
+pub mod llm;
 pub mod markitdown;
+pub mod ocr;
 pub mod odt;
+pub mod pdf;
 pub mod rtf;
 
 use crate::{ConvertOptions, Converter, Error, Result, python};
 
-/// 앞의 변환기가 실패하면 Python 브리지로 다시 시도한다.
-/// 브리지까지 실패하면 두 오류를 함께 돌려준다.
-pub struct WithFallback<C: Converter + 'static>(pub C);
+/// Python 브리지를 대체 경로로 쓸지 (`N2MD_PY_FALLBACK=1`). 기본은 쓰지 않는다.
+pub fn python_fallback_enabled() -> bool {
+    std::env::var("N2MD_PY_FALLBACK").is_ok_and(|v| !v.is_empty() && v != "0")
+}
 
-impl<C: Converter + 'static> Converter for WithFallback<C> {
+/// Rust 변환 뒤 `--model` 이 있으면 LLM 다듬기를 한다.
+/// `N2MD_PY_FALLBACK` 이 켜져 있으면 Rust 변환 실패 시 Python 브리지로 다시 시도한다.
+pub struct Pipeline<C: Converter + 'static>(pub C);
+
+impl<C: Converter + 'static> Converter for Pipeline<C> {
     fn name(&self) -> &str {
         self.0.name()
     }
 
     fn convert(&self, input: &str, opts: &ConvertOptions) -> Result<String> {
-        // LLM 다듬기(--model)는 Python 판에만 있으므로 브리지로 보낸다
-        if opts.model.is_some() {
-            return python::bridge().convert(input, opts);
-        }
-        match self.0.convert(input, opts) {
-            Ok(md) => Ok(md),
-            Err(first) => {
-                if std::env::var_os("N2MD_NO_FALLBACK").is_some() {
-                    return Err(first);
-                }
-                python::bridge()
-                    .convert(input, opts)
-                    .map_err(|second| Error(format!("{first} / Python 대체 실패: {second}")))
-            }
+        let plain = ConvertOptions { model: None };
+        match self.0.convert(input, &plain) {
+            Ok(md) => Ok(
+                match opts.model.as_deref().filter(|m| !m.trim().is_empty()) {
+                    Some(model) => {
+                        let (out, warn) = llm::polish(&md, model);
+                        if let Some(w) = warn {
+                            eprintln!("경고: {w}");
+                        }
+                        out
+                    }
+                    None => md,
+                },
+            ),
+            Err(first) if python_fallback_enabled() => python::bridge()
+                .convert(input, opts)
+                .map_err(|second| Error(format!("{first} / Python 대체 실패: {second}"))),
+            Err(e) => Err(e),
         }
     }
 }

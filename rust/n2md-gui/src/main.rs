@@ -411,7 +411,6 @@ fn start_single(ui: &AppWindow, p: Poster) {
     ui.set_progress(0.0);
     std::thread::spawn(move || {
         let opts = ConvertOptions::default();
-        let _ = python::bridge().setup(); // 엔진 확인 로그가 변환 로그보다 먼저 나오게
         let total = pending.len();
         p.send(Msg::Status("변환 중...".into(), ST_BUSY));
         p.send(Msg::Log(format!(
@@ -494,7 +493,6 @@ fn start_folder(ui: &AppWindow, p: Poster) {
     ui.set_progress(0.0);
     std::thread::spawn(move || {
         let opts = ConvertOptions::default();
-        let _ = python::bridge().setup(); // 엔진 확인 로그가 변환 로그보다 먼저 나오게
         p.send(Msg::Status("일괄 변환 중...".into(), ST_BUSY));
         p.send(Msg::Log(format!(
             "\n{RULE}\n폴더 일괄 변환 시작 (총 {}개 폴더)\n{RULE}",
@@ -737,16 +735,23 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let p = poster.clone();
         std::thread::spawn(move || {
-            match python::bridge().setup() {
-            Ok(s) => p.send(Msg::Log(format!(
-                "변환 엔진: Rust (HWP·HWPX·DOCX·PPTX·XLSX·XLS·CSV·EPUB·HTML·ODT·RTF·TXT), Python 브리지 (PDF·이미지: {})",
-                s.python.display()
-            ))),
-            Err(e) => {
-                p.send(Msg::Log(format!("PDF·이미지 변환 불가: {e}")));
-                p.send(Msg::Status("PDF·이미지 변환용 Python 을 찾지 못함 (다른 형식은 변환 가능)".into(), ST_WARN));
+            p.send(Msg::Log(
+                "변환 엔진: Rust (Python 없이 모든 형식 변환)".into(),
+            ));
+            if !n2md_core::convert::ocr::available() {
+                p.send(Msg::Log(
+                    "OCR: tesseract 를 찾지 못함 - 이미지·스캔 PDF 는 설치 안내만 저장됨".into(),
+                ));
             }
-        }
+            if n2md_core::convert::python_fallback_enabled() {
+                match python::bridge().setup() {
+                    Ok(s) => p.send(Msg::Log(format!(
+                        "Python 대체 경로: {}",
+                        s.python.display()
+                    ))),
+                    Err(e) => p.send(Msg::Log(format!("Python 대체 경로 사용 불가: {e}"))),
+                }
+            }
         });
     }
 

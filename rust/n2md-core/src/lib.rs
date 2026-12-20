@@ -10,9 +10,12 @@
 //! | .docx .pptx .xlsx .xls .csv .epub .html .htm .txt | markitdown-core |
 //! | .odt | 자체 구현 (content.xml) |
 //! | .rtf | 자체 구현 (striprtf 방식) |
-//! | .pdf 와 이미지 | Python 브리지 (OCR 포함) |
+//! | .pdf | unpdf, 글자가 적으면 Tesseract OCR |
+//! | .png .jpg .jpeg .tiff .bmp | Tesseract OCR (시스템 실행 파일) |
+//! | URL | 받아서 markitdown-core HTML 변환 |
 //!
-//! Rust 변환기가 실패하면 Python 브리지로 다시 시도한다 (`N2MD_NO_FALLBACK` 이면 하지 않음).
+//! `--model` 이 있으면 변환 뒤 Gemini 로 다듬는다. Python 브리지는 `N2MD_PY_FALLBACK=1` 일 때만
+//! Rust 변환 실패 시 대체 경로로 쓴다.
 
 pub mod convert;
 pub mod python;
@@ -29,14 +32,16 @@ pub const SUPPORTED_EXTENSIONS: &[&str] = &[
     ".odt", ".rtf", ".png", ".jpg", ".jpeg",
 ];
 
-/// Python 브리지가 맡는 확장자 (PDF 와 OCR 대상 이미지)
-const BRIDGE_EXTENSIONS: &[&str] = &[".pdf", ".png", ".jpg", ".jpeg", ".tiff", ".bmp"];
+use convert::Pipeline;
 
-static HWP: convert::WithFallback<convert::hwp::Rhwp> = convert::WithFallback(convert::hwp::Rhwp);
-static MARKITDOWN: convert::WithFallback<convert::markitdown::Markitdown> =
-    convert::WithFallback(convert::markitdown::Markitdown);
-static ODT: convert::WithFallback<convert::odt::Odt> = convert::WithFallback(convert::odt::Odt);
-static RTF: convert::WithFallback<convert::rtf::Rtf> = convert::WithFallback(convert::rtf::Rtf);
+static HWP: Pipeline<convert::hwp::Rhwp> = Pipeline(convert::hwp::Rhwp);
+static MARKITDOWN: Pipeline<convert::markitdown::Markitdown> =
+    Pipeline(convert::markitdown::Markitdown);
+static ODT: Pipeline<convert::odt::Odt> = Pipeline(convert::odt::Odt);
+static RTF: Pipeline<convert::rtf::Rtf> = Pipeline(convert::rtf::Rtf);
+static PDF: Pipeline<convert::pdf::Pdf> = Pipeline(convert::pdf::Pdf);
+static IMAGE: Pipeline<convert::ocr::Image> = Pipeline(convert::ocr::Image);
+static URL: Pipeline<convert::markitdown::Url> = Pipeline(convert::markitdown::Url);
 
 #[derive(Debug, Clone)]
 pub struct Error(pub String);
@@ -80,9 +85,15 @@ pub fn get_converter(ext: &str) -> Option<&'static dyn Converter> {
         }
         ".odt" => Some(&ODT),
         ".rtf" => Some(&RTF),
-        e if BRIDGE_EXTENSIONS.contains(&e) => Some(python::bridge()),
+        ".pdf" => Some(&PDF),
+        ".png" | ".jpg" | ".jpeg" | ".tiff" | ".bmp" => Some(&IMAGE),
         _ => None,
     }
+}
+
+/// URL(http/https) 변환기
+pub fn url_converter() -> &'static dyn Converter {
+    &URL
 }
 
 pub fn is_url(s: &str) -> bool {
@@ -198,7 +209,8 @@ mod tests {
     #[test]
     fn mapping() {
         assert_eq!(get_converter(".HWP").unwrap().name(), "rhwp");
-        assert_eq!(get_converter(".pdf").unwrap().name(), "python");
+        assert_eq!(get_converter(".pdf").unwrap().name(), "unpdf");
+        assert_eq!(get_converter(".JPG").unwrap().name(), "tesseract");
         assert!(get_converter(".md").is_none());
     }
 

@@ -71,8 +71,6 @@ fn dice(a: &str, b: &str) -> f64 {
 }
 
 fn main() {
-    // 순수 Rust 결과를 재려고 대체 경로를 끈다
-    unsafe { std::env::set_var("N2MD_NO_FALLBACK", "1") };
     let mut args = std::env::args().skip(1);
     let out_dir = args.next().expect("출력 폴더");
     std::fs::create_dir_all(&out_dir).unwrap();

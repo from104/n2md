@@ -9,8 +9,6 @@ fn repo() -> PathBuf {
 }
 
 fn convert(rel: &str) -> String {
-    // SAFETY: 테스트 안에서 같은 값만 쓴다
-    unsafe { std::env::set_var("N2MD_NO_FALLBACK", "1") };
     let p = repo().join(rel);
     let conv = get_converter(&extension_of(&p)).expect("변환기");
     assert_ne!(conv.name(), "python", "{rel} 은 Rust 변환기여야 함");
@@ -93,4 +91,15 @@ fn hwp_and_hwpx() {
         // 쪽마다 되풀이되던 표가 한 번만 남는다
         assert!(md.len() < 200_000, "길이 {}", md.len());
     }
+}
+
+#[test]
+fn pdf() {
+    assert!(convert("sample_files/test.pdf").contains("This is a test line for PDF conversion."));
+}
+
+#[test]
+fn hwpx_minimal() {
+    // rhwp 가 못 읽는 최소 HWPX 는 본문 글자만 뽑는다
+    assert_eq!(convert("sample_files/test.hwpx"), "This is a test string for HWPX conversion.\n");
 }

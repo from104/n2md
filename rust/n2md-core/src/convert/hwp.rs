@@ -58,7 +58,8 @@ impl Converter for Rhwp {
 
     fn convert(&self, input: &str, _opts: &ConvertOptions) -> Result<String> {
         let data = std::fs::read(input)?;
-        guard("rhwp", || {
+        let is_hwpx = input.to_ascii_lowercase().ends_with(".hwpx");
+        let r = guard("rhwp", || {
             let core = DocumentCore::from_bytes(&data)
                 .map_err(|e| Error(format!("HWP 읽기 실패: {e}")))?;
             let pages = (0..core.page_count())
@@ -68,8 +69,91 @@ impl Converter for Rhwp {
                 })
                 .collect::<Result<Vec<_>>>()?;
             Ok(merge_pages(&pages))
-        })
+        });
+        match r {
+            // rhwp 가 못 읽는 단순 HWPX(본문 XML 만 있는 파일 등)는 글자만 뽑는다
+            Err(e) if is_hwpx => hwpx_plain_text(&data)
+                .map_err(|e2| Error(format!("{e} / 단순 HWPX 읽기 실패: {e2}"))),
+            r => r,
+        }
     }
+}
+
+/// HWPX 의 Contents/section*.xml 에서 문단(hp:p)별 글자(hp:t)만 뽑는다.
+pub fn hwpx_plain_text(data: &[u8]) -> Result<String> {
+    use quick_xml::events::Event;
+    use std::io::Read;
+    let mut zip =
+        zip::ZipArchive::new(std::io::Cursor::new(data)).map_err(|e| Error(e.to_string()))?;
+    let mut sections: Vec<String> = (0..zip.len())
+        .filter_map(|i| {
+            zip.by_index_raw(i)
+                .ok()
+                .and_then(|f| f.name().ok().map(|n| n.to_string()))
+        })
+        .filter(|n| n.starts_with("Contents/section") && n.ends_with(".xml"))
+        .collect();
+    sections.sort_by_key(|n| {
+        n.trim_start_matches("Contents/section")
+            .trim_end_matches(".xml")
+            .parse::<u32>()
+            .unwrap_or(u32::MAX)
+    });
+    if sections.is_empty() {
+        return Err(Error("Contents/section*.xml 없음".into()));
+    }
+    let mut paras: Vec<String> = Vec::new();
+    for name in sections {
+        let mut xml = String::new();
+        zip.by_name(&name)
+            .map_err(|e| Error(e.to_string()))?
+            .read_to_string(&mut xml)?;
+        let mut reader = quick_xml::Reader::from_str(&xml);
+        let mut stack: Vec<String> = Vec::new(); // 열린 hp:p 마다 글자 묶음
+        let mut in_t = 0usize;
+        loop {
+            match reader.read_event().map_err(|e| Error(e.to_string()))? {
+                Event::Start(e) => match e.local_name().as_ref() {
+                    b"p" => stack.push(String::new()),
+                    b"t" => in_t += 1,
+                    _ => {}
+                },
+                Event::End(e) => match e.local_name().as_ref() {
+                    b"p" => {
+                        if let Some(t) = stack.pop() {
+                            let t = t.trim().to_string();
+                            if !t.is_empty() {
+                                paras.push(t);
+                            }
+                        }
+                    }
+                    b"t" => in_t = in_t.saturating_sub(1),
+                    _ => {}
+                },
+                Event::Text(t) if in_t > 0 => {
+                    if let (Some(cur), Ok(s)) = (stack.last_mut(), t.xml10_content()) {
+                        cur.push_str(&s);
+                    }
+                }
+                Event::GeneralRef(r) if in_t > 0 => {
+                    let s = match &*String::from_utf8_lossy(r.as_ref()) {
+                        "amp" => "&",
+                        "lt" => "<",
+                        "gt" => ">",
+                        "quot" => "\"",
+                        "apos" => "'",
+                        _ => "",
+                    };
+                    if let Some(cur) = stack.last_mut() {
+                        cur.push_str(s);
+                    }
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+    }
+    Ok(tidy(&paras.join("\n\n")))
 }
 
 #[cfg(test)]

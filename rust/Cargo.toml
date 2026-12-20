@@ -14,3 +14,10 @@ n2md-core = { path = "n2md-core" }
 [profile.release]
 strip = true
 lto = "thin"
+
+# 배포용: 크기 우선 (빌드 약 11분). cargo build --profile dist
+[profile.dist]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1

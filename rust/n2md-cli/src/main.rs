@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use n2md_core::{ConvertOptions, Converter, extension_of, get_converter, is_url, python};
+use n2md_core::{ConvertOptions, extension_of, get_converter, is_url};
 
 #[derive(Parser)]
 #[command(
@@ -54,7 +54,7 @@ fn run(input: String, output: Option<PathBuf>, model: Option<String>) -> Result<
     let opts = ConvertOptions { model };
     let (markdown, output) = if is_url(&input) {
         let out = output.unwrap_or_else(|| url_output_name(&input));
-        (python::bridge().convert(&input, &opts), out)
+        (n2md_core::url_converter().convert(&input, &opts), out)
     } else {
         let path = PathBuf::from(&input);
         if !path.exists() {
