@@ -4,9 +4,17 @@
 //! - [`get_converter`]: 확장자 → 변환기 매핑 (Python `main.get_converter` 대응)
 //! - [`convert_file`]: 변환 + 저장 위치 계산 + 이름 충돌 회피 (GUI·CLI 공용)
 //!
-//! 지금은 모든 확장자를 [`python::PythonBridge`] 가 맡는다. Rust 변환기를 만들면
-//! `get_converter` 의 해당 확장자만 그 변환기로 바꾼다.
+//! | 확장자 | 변환기 |
+//! |---|---|
+//! | .hwp .hwpx | rhwp |
+//! | .docx .pptx .xlsx .xls .csv .epub .html .htm .txt | markitdown-core |
+//! | .odt | 자체 구현 (content.xml) |
+//! | .rtf | 자체 구현 (striprtf 방식) |
+//! | .pdf 와 이미지 | Python 브리지 (OCR 포함) |
+//!
+//! Rust 변환기가 실패하면 Python 브리지로 다시 시도한다 (`N2MD_NO_FALLBACK` 이면 하지 않음).
 
+pub mod convert;
 pub mod python;
 
 use std::fmt;
@@ -21,11 +29,14 @@ pub const SUPPORTED_EXTENSIONS: &[&str] = &[
     ".odt", ".rtf", ".png", ".jpg", ".jpeg",
 ];
 
-/// main.get_converter 가 받는 확장자 전체 (GUI 목록 + 이미지 추가 형식).
-const CONVERTER_EXTENSIONS: &[&str] = &[
-    ".pdf", ".docx", ".hwp", ".hwpx", ".pptx", ".xlsx", ".xls", ".csv", ".epub", ".html", ".htm",
-    ".odt", ".rtf", ".png", ".jpg", ".jpeg", ".tiff", ".bmp",
-];
+/// Python 브리지가 맡는 확장자 (PDF 와 OCR 대상 이미지)
+const BRIDGE_EXTENSIONS: &[&str] = &[".pdf", ".png", ".jpg", ".jpeg", ".tiff", ".bmp"];
+
+static HWP: convert::WithFallback<convert::hwp::Rhwp> = convert::WithFallback(convert::hwp::Rhwp);
+static MARKITDOWN: convert::WithFallback<convert::markitdown::Markitdown> =
+    convert::WithFallback(convert::markitdown::Markitdown);
+static ODT: convert::WithFallback<convert::odt::Odt> = convert::WithFallback(convert::odt::Odt);
+static RTF: convert::WithFallback<convert::rtf::Rtf> = convert::WithFallback(convert::rtf::Rtf);
 
 #[derive(Debug, Clone)]
 pub struct Error(pub String);
@@ -62,10 +73,15 @@ pub trait Converter: Send + Sync {
 /// 확장자(".pdf" 형식, 대소문자 무관)에 맞는 변환기. 지원하지 않으면 None.
 pub fn get_converter(ext: &str) -> Option<&'static dyn Converter> {
     let ext = ext.to_ascii_lowercase();
-    if CONVERTER_EXTENSIONS.contains(&ext.as_str()) {
-        Some(python::bridge())
-    } else {
-        None
+    match ext.as_str() {
+        ".hwp" | ".hwpx" => Some(&HWP),
+        ".docx" | ".pptx" | ".xlsx" | ".xls" | ".csv" | ".epub" | ".html" | ".htm" | ".txt" => {
+            Some(&MARKITDOWN)
+        }
+        ".odt" => Some(&ODT),
+        ".rtf" => Some(&RTF),
+        e if BRIDGE_EXTENSIONS.contains(&e) => Some(python::bridge()),
+        _ => None,
     }
 }
 
@@ -85,8 +101,14 @@ pub fn unique_path(path: &Path) -> PathBuf {
     if !path.exists() {
         return path.to_path_buf();
     }
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     let parent = path.parent().unwrap_or(Path::new(""));
     (1..)
         .map(|n| parent.join(format!("{stem} ({n}){ext}")))
@@ -115,10 +137,16 @@ pub fn convert_file(
         target_dir = output_dir.join(rel);
     }
     fs::create_dir_all(&target_dir)?;
-    let stem = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = input
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let target = unique_path(&target_dir.join(format!("{stem}.md")));
     fs::write(&target, markdown)?;
-    Ok(target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+    Ok(target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default())
 }
 
 /// 폴더에서 `exts` 확장자 파일을 모은다. `recursive` 이면 하위 폴더까지. 결과는 경로순 정렬.
@@ -169,15 +197,16 @@ mod tests {
 
     #[test]
     fn mapping() {
-        assert!(get_converter(".HWP").is_some());
-        assert!(get_converter(".txt").is_none());
+        assert_eq!(get_converter(".HWP").unwrap().name(), "rhwp");
+        assert_eq!(get_converter(".pdf").unwrap().name(), "python");
+        assert!(get_converter(".md").is_none());
     }
 
     #[test]
     fn truncate() {
         assert_eq!(truncate_path("/a/b", 50), "/a/b");
         let long = format!("/home/{}/문서 모음/한글 문서.hwpx", "x".repeat(60));
-        assert_eq!(truncate_path(&long, 50), format!(".../문서 모음/한글 문서.hwpx"));
+        assert_eq!(truncate_path(&long, 50), ".../문서 모음/한글 문서.hwpx");
     }
 
     #[test]

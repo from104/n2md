@@ -23,7 +23,9 @@ pub struct Setup {
     pub root: PathBuf,
 }
 
-static BRIDGE: PythonBridge = PythonBridge { setup: OnceLock::new() };
+static BRIDGE: PythonBridge = PythonBridge {
+    setup: OnceLock::new(),
+};
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub fn bridge() -> &'static PythonBridge {
@@ -47,7 +49,9 @@ fn find_root() -> Option<PathBuf> {
     }
     let is_root = |d: &Path| d.join("main.py").is_file() && d.join("converters").is_dir();
     let starts = [
-        std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf)),
         std::env::current_dir().ok(),
     ];
     starts
@@ -69,7 +73,11 @@ fn candidates(root: &Path) -> Vec<PathBuf> {
             v.push(root.join(venv).join("bin").join("python"));
         }
     }
-    v.push(PathBuf::from(if cfg!(windows) { "python" } else { "python3" }));
+    v.push(PathBuf::from(if cfg!(windows) {
+        "python"
+    } else {
+        "python3"
+    }));
     v.push(PathBuf::from("python"));
     v
 }
@@ -91,14 +99,16 @@ impl PythonBridge {
     pub fn setup(&self) -> std::result::Result<Setup, String> {
         self.setup
             .get_or_init(|| {
-                let root = find_root().ok_or(
-                    "main.py 위치를 찾지 못함 (N2MD_PY_ROOT 로 지정)".to_string(),
-                )?;
+                let root = find_root()
+                    .ok_or("main.py 위치를 찾지 못함 (N2MD_PY_ROOT 로 지정)".to_string())?;
                 let tried = candidates(&root);
                 tried
                     .iter()
                     .find(|p| usable(p, &root))
-                    .map(|p| Setup { python: p.clone(), root: root.clone() })
+                    .map(|p| Setup {
+                        python: p.clone(),
+                        root: root.clone(),
+                    })
                     .ok_or_else(|| {
                         let names: Vec<_> = tried.iter().map(|p| p.display().to_string()).collect();
                         format!(
@@ -122,7 +132,14 @@ fn error_line(stdout: &str, stderr: &str) -> String {
     };
     pick(stdout)
         .or_else(|| pick(stderr))
-        .or_else(|| stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(str::to_string))
+        .or_else(|| {
+            stderr
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(str::to_string)
+        })
         .unwrap_or_else(|| "알 수 없는 오류".into())
 }
 
@@ -139,7 +156,12 @@ impl Converter for PythonBridge {
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
         let mut cmd = command(&setup.python);
-        cmd.arg("-X").arg("utf8").arg("main.py").arg(input).arg("--output").arg(&tmp);
+        cmd.arg("-X")
+            .arg("utf8")
+            .arg("main.py")
+            .arg(input)
+            .arg("--output")
+            .arg(&tmp);
         if let Some(m) = &opts.model {
             cmd.arg("--model").arg(m);
         }

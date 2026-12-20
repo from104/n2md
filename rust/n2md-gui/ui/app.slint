@@ -448,12 +448,20 @@ export component AppWindow inherits Window {
     callback clear-log();
 
     // 로그가 늘면 맨 아래로 (뷰 높이 계산이 끝난 다음 프레임에 맞춘다)
-    changed log-tick => { scroll-timer.running = true; }
+    // 줄이 몰아서 들어오면 레이아웃 높이가 늦게 갱신되므로 몇 번 더 맞춘다
+    property <int> scroll-ticks;
+    changed log-tick => {
+        scroll-ticks = 4;
+        scroll-timer.running = true;
+    }
     scroll-timer := Timer {
-        interval: 16ms;
+        interval: 30ms;
         running: false;
         triggered => {
-            self.running = false;
+            scroll-ticks -= 1;
+            if scroll-ticks <= 0 {
+                self.running = false;
+            }
             log-view.content-y = min(0px, log-view.visible-height - log-view.content-height);
         }
     }

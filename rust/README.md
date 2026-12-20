@@ -1,4 +1,4 @@
-# n2md Rust 판 (1단계: 뼈대·화면)
+# n2md Rust 판 (2단계: Rust 변환기)
 
 | 크레이트 | 내용 |
 |---|---|
@@ -8,14 +8,25 @@
 
 ## 변환 엔진
 
-지금은 모든 확장자를 `n2md-core::python::PythonBridge` 가 맡는다. 기존 `main.py` 를 하위 프로세스로 호출해 임시 파일로 결과를 받는다. Rust 변환기를 만들면 `get_converter` 에서 그 확장자만 바꾼다(HWP/HWPX 는 `rhwp` 검토 대상).
+| 확장자 | 변환기 | 크레이트 (라이선스) |
+|---|---|---|
+| .hwp .hwpx | rhwp 쪽별 Markdown 을 합치고 정리 (쪽마다 되풀이되는 표·쪽 번호·그림 자리표 제거) | rhwp 0.9.2 (MIT) |
+| .docx .pptx .xlsx .xls .csv .epub .html .htm .txt | markitdown-core. 시트 칸의 `NaN`·`120.0` 은 빈 칸·`120` 으로 바꿈 | markitdown-core 0.2.4 (MIT) |
+| .odt | 자체 구현: content.xml 의 제목·문단·목록·표 | zip (MIT), quick-xml (MIT) |
+| .rtf | 자체 구현: striprtf 방식, `\ansicpg`·`\uN` 처리 | encoding_rs (Apache-2.0/MIT) |
+| .pdf .png .jpg .jpeg .tiff .bmp | Python 브리지 (`main.py` 하위 프로세스, OCR 포함) | |
+
+- Rust 변환기가 실패하면 Python 브리지로 다시 시도한다. `N2MD_NO_FALLBACK=1` 이면 하지 않는다.
+- `--model`(LLM 다듬기)을 주면 확장자와 관계없이 Python 브리지로 보낸다.
+- `.txt` 는 Rust 판에서만 변환된다 (Python 판 미지원). GUI 확장자 목록에는 넣지 않았다.
+- Python 판 출력과 비교: `N2MD_PYTHON=../.venv/bin/python cargo run --release -p n2md-core --example compare -- <출력 폴더> <파일...>`
 
 | 환경변수 | 뜻 | 기본값 |
 |---|---|---|
 | `N2MD_PYTHON` | 변환용 Python 실행 파일 | 저장소의 `venv`, `.venv`, `python3`, `python` 중 `import typer, converters` 가 되는 첫 번째 |
 | `N2MD_PY_ROOT` | `main.py` 가 있는 폴더 | 실행 파일 위치·현재 폴더에서 위로 찾음 |
 
-저장소의 `venv/` 는 시스템 Python 이 3.12 → 3.14 로 바뀌어 깨져 있다. 다시 만들거나 `N2MD_PYTHON` 을 지정한다.
+저장소의 `venv/` 는 시스템 Python 이 3.12 → 3.14 로 바뀌어 깨져 있다. 브리지는 `.venv/`(python3.14, `requirements.txt`)를 쓴다.
 
 ## 빌드·실행
 

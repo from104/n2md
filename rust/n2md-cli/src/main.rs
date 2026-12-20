@@ -11,7 +11,11 @@ use clap::{Parser, Subcommand};
 use n2md_core::{ConvertOptions, Converter, extension_of, get_converter, is_url, python};
 
 #[derive(Parser)]
-#[command(name = "n2md", version, about = "n2md: 문서(HWP, PDF, DOCX, PPTX, XLSX, EPUB, ODT, RTF, 이미지, URL)를 Markdown 으로 변환")]
+#[command(
+    name = "n2md",
+    version,
+    about = "n2md: 문서(HWP, PDF, DOCX, PPTX, XLSX, EPUB, ODT, RTF, 이미지, URL)를 Markdown 으로 변환"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -69,7 +73,11 @@ fn run(input: String, output: Option<PathBuf>, model: Option<String>) -> Result<
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
-        Cmd::Convert { input_path, output, model } => match run(input_path, output, model) {
+        Cmd::Convert {
+            input_path,
+            output,
+            model,
+        } => match run(input_path, output, model) {
             Ok(msg) => {
                 println!("{msg}");
                 ExitCode::SUCCESS
@@ -88,7 +96,13 @@ mod tests {
 
     #[test]
     fn url_names() {
-        assert_eq!(url_output_name("https://a.com/"), std::path::PathBuf::from("webpage.md"));
-        assert_eq!(url_output_name("https://a.com/x/y?q=1"), std::path::PathBuf::from("x_y.md"));
+        assert_eq!(
+            url_output_name("https://a.com/"),
+            std::path::PathBuf::from("webpage.md")
+        );
+        assert_eq!(
+            url_output_name("https://a.com/x/y?q=1"),
+            std::path::PathBuf::from("x_y.md")
+        );
     }
 }
