@@ -24,7 +24,7 @@ HWP·HWPX·PDF·Office·전자책·웹 문서와 이미지를 Markdown 으로 �
 
 | 대상 | 파일 | 설치 |
 |---|---|---|
-| Linux x86_64 | `n2md-<버전>-x86_64.AppImage` (약 46MB) | `chmod +x n2md-*.AppImage` 후 실행. 인자 없이 실행하면 GUI, `convert`·`model-download` 를 붙이면 CLI |
+| Linux x86_64 | `n2md-<버전>-x86_64.AppImage` (약 46MB), `install-appimage.sh` | 두 파일을 같은 폴더에 받고 `sh install-appimage.sh` 를 실행하면 앱 메뉴·아이콘과 `n2md` 명령(`~/.local/bin`)이 생긴다. 관리자 권한은 필요 없고 `--uninstall` 로 지운다. 설치 없이 `chmod +x n2md-*.AppImage` 후 바로 실행해도 된다. 인자 없이 실행하면 GUI, `convert`·`model-download` 를 붙이면 CLI |
 | Windows x64 | `n2md-<버전>-windows-x86_64.zip` | 압축을 풀고 `n2md-gui.exe` 실행. 같은 폴더의 `n2md.exe` 가 CLI, `vulkan-1.dll` 은 GPU 드라이버가 없는 PC 용 Vulkan 로더 |
 | Flatpak | `rust/packaging/io.github.from104.n2md.yml` | 매니페스트만 있다. 빌드는 아직 시험하지 않았다 |
 

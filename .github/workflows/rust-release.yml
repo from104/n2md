@@ -64,11 +64,15 @@ jobs:
             https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
           echo "APPIMAGE_RUNTIME=$PWD/runtime-x86_64" >> "$GITHUB_ENV"
       - name: 빌드
-        run: packaging/build_appimage.sh
+        run: |
+          packaging/build_appimage.sh
+          cp packaging/install-appimage.sh dist/
       - uses: actions/upload-artifact@v4
         with:
           name: n2md-linux-x86_64
-          path: rust/dist/*.AppImage
+          path: |
+            rust/dist/*.AppImage
+            rust/dist/install-appimage.sh
 
   windows:
     runs-on: windows-latest
