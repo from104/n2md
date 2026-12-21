@@ -11,6 +11,7 @@ Rust+Slint 로 다시 만든 첫 배포판. 코드는 `rust/` 에 있고 0.1.0 �
 
 - Rust 워크스페이스(`n2md-core`, `n2md-gui`, `n2md-cli`)와 Slint GUI: 단일 파일·폴더 일괄·정보 페이지, 진행 로그, 상태바, 다크·라이트 테마, 파일 끌어 놓기(X11·Windows, Wayland 세션은 Xwayland 로 시작)
 - Python 없이 전 형식 변환: HWP·HWPX(rhwp), DOCX·PPTX·XLSX·XLS·CSV·EPUB·HTML·TXT·URL(markitdown-core), ODT·RTF(자체 파서), PDF(unpdf, 글자 적은 쪽 OCR, 그림 내보내기), 이미지 OCR(tesseract 실행 파일)
+- OCR 언어 기본값 `kor+eng`(한국어를 앞에 두어 한글 띄어쓰기 유지), `N2MD_OCR_LANG` 으로 언어 지정. 한국어 언어팩이 없으면 GUI 기록과 변환 결과에 경고, tesseract 설치 안내 한국어화
 - LLM 다듬기 백엔드 세 가지: 로컬 OpenAI 호환 서버, Gemini, 내장 llama.cpp 엔진. 조각 나누기, 표·그림 제외, 낱말·링크 검사로 원문 보존
 - GUI "LLM 으로 다듬기" 카드와 설정 파일(API 키는 저장하지 않음)
 - 내장 엔진 모델 받기: GUI 단추, `n2md model-download`. 받기 전 크기·약관 확인, 이어받기, sha256 검증, 디스크 여유 확인, 취소

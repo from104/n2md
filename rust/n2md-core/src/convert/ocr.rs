@@ -11,23 +11,74 @@ use std::sync::OnceLock;
 use super::{guard, tidy};
 use crate::{ConvertOptions, Converter, Error, Result};
 
-/// Python 판과 같은 설치 안내
+/// tesseract 가 없을 때 변환 결과에 쓰는 설치 안내
 pub fn missing_message(file_name: &str) -> String {
     format!(
-        "> **Warning**: Tesseract OCR is not found or not installed.\n\
-         > Please install tesseract-ocr to enable image-to-text conversion.\n\
+        "> **경고**: Tesseract OCR 을 찾지 못해 글자를 읽지 않았다.\n\
+         > 한국어 언어팩과 함께 설치하면 그림·스캔 PDF 를 글로 바꾼다.\n\
          > \n\
-         > On Ubuntu: `sudo apt-get install tesseract-ocr tesseract-ocr-kor`\n\
-         > On macOS: `brew install tesseract tesseract-lang`\n\
-         > On Windows: Install from https://github.com/UB-Mannheim/tesseract/wiki\n\
-         \nImage file: `{file_name}`\n"
+         > - Debian·Ubuntu: `sudo apt install tesseract-ocr tesseract-ocr-kor`\n\
+         > - Fedora: `sudo dnf install tesseract tesseract-langpack-kor`\n\
+         > - macOS: `brew install tesseract tesseract-lang`\n\
+         > - Windows: https://github.com/UB-Mannheim/tesseract/wiki 설치판, 언어에서 Korean 선택\n\
+         \n그림 파일: `{file_name}`\n"
     )
+}
+
+/// 한국어 언어팩(kor)이 없을 때 변환 결과 앞에 붙이는 안내
+pub fn korean_missing_message() -> String {
+    "> **경고**: Tesseract 에 한국어 언어팩(kor)이 없어 한글을 제대로 읽지 못한다.\n\
+     > Debian·Ubuntu `tesseract-ocr-kor`, Fedora `tesseract-langpack-kor`, \
+     Windows 는 설치판을 다시 실행해 언어에서 Korean 을 고른다.\n"
+        .into()
+}
+
+/// OCR 언어 고르기. 한국어를 앞에 두어야 한글 띄어쓰기가 맞는다(tesseract 는 앞 언어를 주 언어로 쓴다).
+/// `wanted` 는 `N2MD_OCR_LANG` 값(`kor+eng+jpn` 꼴)이고 설치된 것만 남긴다.
+/// 설치된 언어를 전부 켜면 느리고 오인식이 늘어서 기본은 `kor+eng` 만 쓴다.
+fn pick_langs(installed: &[&str], wanted: Option<&str>) -> String {
+    if let Some(w) = wanted {
+        let v: Vec<&str> = w
+            .split('+')
+            .map(str::trim)
+            .filter(|l| installed.contains(l))
+            .collect();
+        if !v.is_empty() {
+            return v.join("+");
+        }
+    }
+    let v: Vec<&str> = ["kor", "eng"]
+        .into_iter()
+        .filter(|l| installed.contains(l))
+        .collect();
+    if !v.is_empty() {
+        v.join("+")
+    } else {
+        installed.first().copied().unwrap_or("eng").into()
+    }
+}
+
+/// `--list-langs` 출력에서 언어 이름만 뽑는다(osd 제외).
+fn parse_langs(text: &str) -> Vec<&str> {
+    text.lines()
+        .skip_while(|l| !l.starts_with("List of"))
+        .skip(1)
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && *l != "osd")
+        .collect()
+}
+
+/// 사용자 tessdata 는 TESSDATA_PREFIX 를 통째로 바꾸므로 eng 까지 갖춘 폴더만 쓴다.
+fn usable_user_tessdata(dir: &Path) -> bool {
+    dir.join("eng.traineddata").is_file()
 }
 
 struct Tess {
     exe: PathBuf,
     langs: String,
     tessdata: Option<PathBuf>,
+    /// 한국어 언어팩이 없고 사용자가 언어를 따로 정하지도 않음
+    no_korean: bool,
 }
 
 fn command(t: &Tess) -> Command {
@@ -56,19 +107,18 @@ fn find() -> Option<Tess> {
     // 사용자 tessdata (한글·한자 언어 팩) — Python 판과 같은 규칙
     let home =
         std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    let tessdata = home.map(|h| h.join("tessdata")).filter(|d| {
-        std::env::var_os("TESSDATA_PREFIX").is_none()
-            && std::fs::read_dir(d).is_ok_and(|mut it| {
-                it.any(|e| {
-                    e.is_ok_and(|e| e.path().extension().is_some_and(|x| x == "traineddata"))
-                })
-            })
-    });
+    let tessdata = home
+        .map(|h| h.join("tessdata"))
+        .filter(|d| std::env::var_os("TESSDATA_PREFIX").is_none() && usable_user_tessdata(d));
+    let wanted = std::env::var("N2MD_OCR_LANG")
+        .ok()
+        .filter(|w| !w.trim().is_empty());
     for exe in cands {
         let mut t = Tess {
             exe,
             langs: String::new(),
             tessdata: tessdata.clone(),
+            no_korean: false,
         };
         let Ok(out) = command(&t).arg("--list-langs").output() else {
             continue;
@@ -82,18 +132,9 @@ fn find() -> Option<Tess> {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        let langs: Vec<&str> = text
-            .lines()
-            .skip_while(|l| !l.starts_with("List of"))
-            .skip(1)
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && *l != "osd")
-            .collect();
-        t.langs = if langs.is_empty() {
-            "eng".into()
-        } else {
-            langs.join("+")
-        };
+        let installed = parse_langs(&text);
+        t.langs = pick_langs(&installed, wanted.as_deref());
+        t.no_korean = wanted.is_none() && !installed.contains(&"kor");
         return Some(t);
     }
     None
@@ -106,6 +147,25 @@ fn tess() -> Option<&'static Tess> {
 
 pub fn available() -> bool {
     tess().is_some()
+}
+
+/// tesseract 는 있지만 한국어 언어팩이 없다(`N2MD_OCR_LANG` 을 정했으면 묻지 않는다).
+pub fn korean_missing() -> bool {
+    tess().is_some_and(|t| t.no_korean)
+}
+
+/// 쓰는 OCR 언어(`kor+eng` 꼴). tesseract 가 없으면 None.
+pub fn languages() -> Option<&'static str> {
+    tess().map(|t| t.langs.as_str())
+}
+
+/// 한국어 언어팩이 없으면 안내를 앞에 붙인다.
+pub fn with_korean_note(md: String) -> String {
+    if korean_missing() {
+        format!("{}\n{md}", korean_missing_message())
+    } else {
+        md
+    }
 }
 
 /// 그림 파일 하나를 OCR 한다.
@@ -162,8 +222,55 @@ impl Converter for Image {
             if text.trim().is_empty() {
                 Ok(format!("_No text detected in image: {name}_\n"))
             } else {
-                Ok(tidy(&text))
+                Ok(with_korean_note(tidy(&text)))
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn korean_first() {
+        // --list-langs 는 알파벳 순(eng, kor)이라도 kor 를 앞에 둔다
+        assert_eq!(pick_langs(&["eng", "kor"], None), "kor+eng");
+        assert_eq!(
+            pick_langs(&["chi_sim", "eng", "jpn", "kor"], None),
+            "kor+eng"
+        );
+    }
+
+    #[test]
+    fn fallback_without_korean() {
+        assert_eq!(pick_langs(&["eng", "jpn"], None), "eng");
+        assert_eq!(pick_langs(&["deu"], None), "deu");
+        assert_eq!(pick_langs(&[], None), "eng");
+    }
+
+    #[test]
+    fn env_override_keeps_installed_only() {
+        let inst = ["eng", "jpn", "kor"];
+        assert_eq!(pick_langs(&inst, Some("jpn+eng")), "jpn+eng");
+        assert_eq!(pick_langs(&inst, Some(" kor + chi_sim ")), "kor");
+        assert_eq!(pick_langs(&inst, Some("chi_sim")), "kor+eng");
+    }
+
+    #[test]
+    fn parse_list_langs() {
+        let out = "List of available languages in \"/x/\" (3):\neng\nkor\nosd\n";
+        assert_eq!(parse_langs(out), vec!["eng", "kor"]);
+    }
+
+    #[test]
+    fn user_tessdata_needs_eng() {
+        let d = std::env::temp_dir().join(format!("n2md-tessdata-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("kor.traineddata"), b"").unwrap();
+        assert!(!usable_user_tessdata(&d));
+        std::fs::write(d.join("eng.traineddata"), b"").unwrap();
+        assert!(usable_user_tessdata(&d));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
