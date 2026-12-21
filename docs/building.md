@@ -109,7 +109,7 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 
 - winit 은 X11 라이브러리를 실행 중에 dlopen 한다. 창 관리자만 깐 시스템이나 컨테이너에는 `libxkbcommon-x11.so.0`, `libxcb-xkb.so.1`, `libXcursor.so.1`, `libXfixes.so.3`, `libxkbcommon.so.0` 이 빠져 있기 쉽고, 하나라도 없으면 GUI 가 패닉으로 끝난다(0.2.0 Docker 시험에서 확인).
 - 빌드 기계의 다섯 파일을 `usr/lib/x11-fallback/` 에 넣는다. Debian 계열이면 저작권 파일도 `usr/share/doc/n2md/x11-fallback/` 에 함께 넣는다. 모두 MIT/X11 라이선스다.
-- `LD_LIBRARY_PATH` 는 시스템 경로보다 먼저 찾힌다. 그래서 폴더를 통째로 더하지 않고, `AppRun` 이 `ldconfig -p` 에 없는 것만 `$XDG_RUNTIME_DIR/n2md-x11-fallback-<uid>/` 에 링크해 그 폴더를 더한다. 시스템에 있는 판은 그대로 쓴다.
+- `LD_LIBRARY_PATH` 는 시스템 경로보다 먼저 찾힌다. 그래서 라이브러리마다 폴더를 따로 두고(`x11-fallback/<이름>/<이름>`), `AppRun` 은 `ldconfig -p` 에 없는 것의 폴더만 더한다. 시스템에 있는 판은 그대로 쓴다. 쓰기 가능한 임시 폴더는 쓰지 않는다.
 - GL·EGL 은 드라이버와 짝이 맞아야 하므로 넣지 않는다. GL 을 못 쓰면 Slint 가 소프트웨어 렌더러로 그린다.
 
 ### Windows

@@ -58,7 +58,8 @@ for n in $X11_FALLBACK; do
         echo "빌드 기계에 $n 이 없다 (Debian·Ubuntu: libxkbcommon-x11-0 libxcursor1)" >&2
         exit 1
     fi
-    install -Dm644 "$(readlink -f "$p")" "$APPDIR/usr/lib/x11-fallback/$n"
+    # 라이브러리마다 폴더를 따로 둔다. AppRun 이 빠진 것의 폴더만 LD_LIBRARY_PATH 에 더한다
+    install -Dm644 "$(readlink -f "$p")" "$APPDIR/usr/lib/x11-fallback/$n/$n"
     if command -v dpkg >/dev/null && pkg="$(dpkg -S "$(readlink -f "$p")" 2>/dev/null | cut -d: -f1 | head -1)" && [ -f "/usr/share/doc/$pkg/copyright" ]; then
         install -Dm644 "/usr/share/doc/$pkg/copyright" "$APPDIR/usr/share/doc/n2md/x11-fallback/$pkg.copyright"
     fi
@@ -77,20 +78,19 @@ if [ -d "$HERE/usr/lib/vulkan-fallback" ] && { [ -z "$VK_SYS" ] || [ ! -s "$VK_S
     export LD_LIBRARY_PATH="$HERE/usr/lib/vulkan-fallback${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 # GUI 가 dlopen 하는 X11 보조 라이브러리 중 시스템에 없는 것만 예비본으로 잇는다.
-# LD_LIBRARY_PATH 는 시스템 경로보다 먼저 찾으므로 폴더째 넣지 않고, 빠진 것만 링크한 폴더를 만든다.
+# LD_LIBRARY_PATH 는 시스템 경로보다 먼저 찾으므로 라이브러리마다 따로 둔 폴더 중 빠진 것만 더한다.
+# 쓰기 가능한 임시 폴더를 쓰지 않는다(다른 사용자가 미리 만들어 라이브러리를 심을 수 있다).
 FB="$HERE/usr/lib/x11-fallback"
 if [ -d "$FB" ]; then
     LIBS="$(/sbin/ldconfig -p 2>/dev/null)"
-    D="${XDG_RUNTIME_DIR:-/tmp}/n2md-x11-fallback-$(id -u)"
-    mkdir -p "$D" 2>/dev/null && rm -f "$D"/lib* 2>/dev/null
-    MISS=""
-    for f in "$FB"/lib*; do
-        n="${f##*/}"
+    ADD=""
+    for d in "$FB"/lib*; do
+        n="${d##*/}"
         if ! printf '%s\n' "$LIBS" | awk -v n="$n" '$1 == n && /x86-64/ { found = 1 } END { exit !found }'; then
-            ln -sf "$f" "$D/$n" && MISS=1
+            ADD="${ADD:+$ADD:}$d"
         fi
     done
-    [ -n "$MISS" ] && export LD_LIBRARY_PATH="$D${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    [ -n "$ADD" ] && export LD_LIBRARY_PATH="$ADD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 case "${1:-}" in
     convert|model-download|help|--help|-h|--version|-V) exec "$HERE/usr/bin/n2md" "$@" ;;
