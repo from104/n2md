@@ -5,7 +5,7 @@
 ## [0.2.0] 2026-12-21
 
 Rust+Slint 로 다시 만든 첫 배포판. 코드는 `rust/` 에 있고 0.1.0 의 Python 판은 레거시로 남긴다.
-배포 파일: Linux AppImage(`n2md-0.2.0-x86_64.AppImage`), Windows zip(`n2md-0.2.0-windows-x86_64.zip`). 둘 다 GPU(Vulkan) 내장 엔진판이고 GPU 가 없으면 CPU 로 돈다.
+배포 파일: Linux AppImage(`n2md-0.2.0-x86_64.AppImage`), Windows 설치 파일(`n2md-0.2.0-x64.msi`: 시작 메뉴 등록, 설치 폴더를 PATH 에 추가). 둘 다 GPU(Vulkan) 내장 엔진판이고 GPU 가 없으면 CPU 로 돈다.
 
 ### 추가
 
@@ -19,7 +19,7 @@ Rust+Slint 로 다시 만든 첫 배포판. 코드는 `rust/` 에 있고 0.1.0 �
 - 앱 아이콘 교체: 어두운 타일에 제목 기호 # 와 정리된 글줄(`packaging/n2md.svg` 원본, PNG·ICO 는 여기서 만든다). AppImage·Flatpak 에 scalable SVG 아이콘 설치
 - GUI 화면 정돈: 사이드바 대신 머리줄 세그먼트(단일 파일·폴더 일괄), 파일 목록과 옵션 카드 하나(저장 위치·LLM 다듬기·확장자·하위 폴더를 설정 행으로), 아래 동작줄(진행 요약·막대·변환 단추), 접는 로그 서랍, 확장자 고르기 팝업. 빈 목록은 끌어 놓기 영역으로 보인다. 기본 창 800 × 680
 - Vulkan GPU 가속. Vulkan 장치가 없으면 CPU 로 동작
-- 패키징: AppImage 스크립트(Vulkan 로더 예비본 포함), Flatpak 매니페스트, 릴리스 CI(Linux AppImage, Windows zip)
+- 패키징: AppImage 스크립트(Vulkan 로더 예비본 포함), Flatpak 매니페스트, 릴리스 CI(Linux AppImage, Windows MSI. MSI 는 러너에서 설치·제거까지 시험)
 - AppImage 설치 스크립트 `install-appimage.sh`: 사용자 계정에 앱 메뉴 항목·아이콘·`n2md` 명령(`~/.local/bin`)을 등록하고 `--uninstall` 로 지운다. FUSE 가 없으면 풀어서 실행하는 방식으로 잇는다
 - AppImage 에 X11 보조 라이브러리(libxkbcommon, libxkbcommon-x11, libxcb-xkb, libXcursor, libXfixes) 예비본. 창 관리자만 깐 시스템이나 컨테이너처럼 이것들이 없으면 GUI 가 시작하지 못한다. AppRun 이 시스템에 없는 것만 잇는다
 - HWP·HWPX 문단 사이에 빈 줄을 넣어 Markdown 문단으로 낸다(rhwp 는 줄바꿈 하나로 이어 한 문단으로 보였다). 이것으로 다듬기 결과가 GPU·CPU·Windows 에서 같아졌다

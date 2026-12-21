@@ -82,7 +82,7 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 |---|---|---|
 | Linux AppImage | `rust/packaging/build_appimage.sh` | 아래 |
 | Flatpak | `rust/packaging/io.github.from104.n2md.yml` | 미리 빌드한 dist 바이너리를 넣는 매니페스트, tesseract 모듈 포함. tessdata sha256 은 `FILL_ME`. 빌드 시험 전 |
-| Windows | `.github/workflows/rust-release.yml` (MSVC) | CI 에서 GPU 판 zip |
+| Windows | `.github/workflows/rust-release.yml` (MSVC) | CI 에서 GPU 판 MSI |
 | 데스크톱 항목 | `io.github.from104.n2md.desktop`, `.metainfo.xml`, `n2md.svg`(원본), `n2md.png`, `n2md.ico` | |
 
 ### AppImage
@@ -115,7 +115,7 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 ### Windows
 
 - CI 의 MSVC 빌드가 정식 경로다. llama-cpp-sys-2 의 Windows 분기는 `VULKAN_SDK/Lib/vulkan-1.lib` 를 링크하므로 Vulkan SDK 가 필요하다.
-- zip 에 VulkanRT 의 `vulkan-1.dll` 과 라이선스를 넣는다. GPU 드라이버가 없는 PC(가상 머신 등)에서도 실행되게 하려는 것이다. exe 폴더가 먼저 검색되므로 이 로더가 쓰이고 드라이버는 레지스트리에서 찾는다.
+- MSI 에 VulkanRT 의 `vulkan-1.dll` 과 라이선스를 넣는다. GPU 드라이버가 없는 PC(가상 머신 등)에서도 실행되게 하려는 것이다. exe 폴더가 먼저 검색되므로 이 로더가 쓰이고 드라이버는 레지스트리에서 찾는다.
 - 내장 엔진 없는 판은 리눅스에서 mingw-w64 로 크로스 빌드된다(`cargo build --profile dist --target x86_64-pc-windows-gnu`, GUI 30.0MB, CLI 21.7MB, Windows 시스템 DLL 만 씀). 실제 Windows 에서는 실행해 보지 않았다.
 
 #### mingw 크로스 GPU 판 시도 (실패)
@@ -130,7 +130,7 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 
 - 실행 조건: 태그 `v*`(옛 이름 `rust-v*` 도) push, 수동 실행(`workflow_dispatch`), `rust/`·워크플로를 바꾼 PR.
 - Linux (ubuntu-22.04): 시스템 의존성 → Vulkan SDK 1.4.335.0 tarball → SPIRV-Headers(`vulkan-sdk-1.4.335.0` 태그) → AppImage 런타임 → `packaging/build_appimage.sh`.
-- Windows (windows-latest): Vulkan SDK 설치판(무인 설치) → VulkanRT 구성 요소 zip → SPIRV-Headers → MSVC 환경·Ninja → `cargo build --profile dist` GPU 판 → zip (`n2md-gui.exe`, `n2md.exe`, `vulkan-1.dll`, 라이선스 파일). `n2md-gui.exe` 에는 `n2md-gui/build.rs` 가 `winresource` 로 아이콘(`packaging/n2md.ico`)을 넣는다.
+- Windows (windows-latest): Vulkan SDK 설치판(무인 설치) → VulkanRT 구성 요소 zip → SPIRV-Headers → MSVC 환경·Ninja → `cargo build --profile dist` GPU 판 → WiX 3 로 MSI(`packaging/n2md.wxs`: `n2md-gui.exe`, `n2md.exe`, `vulkan-1.dll`, 라이선스 파일, 시작 메뉴 바로 가기, 시스템 PATH) → 러너에서 무인 설치·`n2md --version`·제거 시험. `UpgradeCode` 와 컴포넌트 GUID 는 바꾸지 않는다. `n2md-gui.exe` 에는 `n2md-gui/build.rs` 가 `winresource` 로 아이콘(`packaging/n2md.ico`)을 넣는다.
 - release (태그일 때만): 두 산출물을 받아 `SHA256SUMS` 를 만들고 `CHANGELOG.md` 의 `## [<버전>]` 절을 본문으로 초안 릴리스를 만든다. 태그 버전과 `rust/Cargo.toml` 버전이 다르거나 CHANGELOG 에 그 절이 없으면 실패한다.
 - 태그가 아닌 실행의 산출물은 Actions artifact 로만 남는다.
 
@@ -140,7 +140,7 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 2. 의존성이 바뀌었으면 `THIRD_PARTY_LICENSES.html` 을 다시 만든다(아래).
 3. `CHANGELOG.md` 에 `## [<버전>] <날짜>` 절을 쓰고 커밋한다.
 4. `git tag v<버전> && git push origin v<버전>`.
-5. Actions 가 끝나면 초안 릴리스의 AppImage 와 zip 을 받아 `sha256sum -c SHA256SUMS` 로 확인하고 실행해 본 뒤 게시한다.
+5. Actions 가 끝나면 초안 릴리스의 AppImage 와 MSI 를 받아 `sha256sum -c SHA256SUMS` 로 확인하고 실행해 본 뒤 게시한다.
 
 ## 라이선스 목록
 

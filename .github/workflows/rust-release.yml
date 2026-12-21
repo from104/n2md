@@ -115,19 +115,42 @@ jobs:
         env:
           CMAKE_GENERATOR: Ninja
         run: cargo build --profile dist -p n2md-gui -p n2md-cli --features n2md-gui/embedded-llm-vulkan,n2md-cli/embedded-llm-vulkan
-      - name: 묶기
+      - name: MSI
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
-          $d = "dist/n2md-$v-windows-x86_64"
-          New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item target/dist/n2md-gui.exe, target/dist/n2md.exe, THIRD_PARTY_LICENSES.html, packaging/LICENSE-Slint-Royalty-free-2.0.md $d
-          Copy-Item "$env:VKRT/x64/vulkan-1.dll", "$env:VKRT/VulkanRT-License.txt" $d
-          Compress-Archive -Path $d -DestinationPath "$d.zip" -Force
+          $stage = "$env:RUNNER_TEMP\n2md-stage"
+          New-Item -ItemType Directory -Force $stage, dist | Out-Null
+          Copy-Item target/dist/n2md-gui.exe, target/dist/n2md.exe, THIRD_PARTY_LICENSES.html, packaging/LICENSE-Slint-Royalty-free-2.0.md $stage
+          # GPU 드라이버가 없는 PC(가상 머신 등)에서도 실행되도록 Vulkan 로더를 함께 넣는다
+          Copy-Item "$env:VKRT/x64/vulkan-1.dll", "$env:VKRT/VulkanRT-License.txt" $stage
+          # WiX 3: windows-2022 러너에는 있고 이후 이미지에는 없을 수 있다
+          $candle = (Get-Command candle.exe -ErrorAction SilentlyContinue)?.Source
+          if (-not $candle -and $env:WIX) { $candle = Join-Path $env:WIX 'bin\candle.exe' }
+          if (-not $candle -or -not (Test-Path $candle)) {
+            choco install wixtoolset -y --no-progress | Out-Null
+            $candle = (Get-ChildItem 'C:\Program Files (x86)\WiX Toolset v3*\bin\candle.exe' | Select-Object -First 1).FullName
+          }
+          $bin = Split-Path $candle -Parent
+          & "$bin\candle.exe" -nologo -arch x64 -dVersion="$v" -dStage="$stage" -dIcon="packaging\n2md.ico" -out "$env:RUNNER_TEMP\n2md.wixobj" packaging\n2md.wxs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$bin\light.exe" -nologo -sval -out "dist\n2md-$v-x64.msi" "$env:RUNNER_TEMP\n2md.wixobj"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: MSI 설치 시험
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path dist\*.msi).Path
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v $env:RUNNER_TEMP\msi.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $env:RUNNER_TEMP\msi.log -Tail 40; exit $p.ExitCode }
+          & "C:\Program Files\n2md\n2md.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          if (Test-Path "C:\Program Files\n2md\n2md.exe") { throw "제거 뒤에도 파일이 남음" }
       - uses: actions/upload-artifact@v4
         with:
           name: n2md-windows-x86_64
-          path: rust/dist/*.zip
+          path: rust/dist/*.msi
 
   # 두 작업이 각자 릴리스를 만들면 릴리스가 겹쳐 생길 수 있어 한 작업에서 모아 올린다.
   # 초안으로 만든다. 받은 파일을 실행해 본 뒤 GitHub 에서 게시한다.

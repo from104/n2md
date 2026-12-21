@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  n2md Windows 설치 파일(WiX Toolset 3.x). CI(.github/workflows/rust-release.yml)가 만든다.
+
+    candle.exe -arch x64 -dVersion=0.2.0 -dStage=묶음폴더 -dIcon=packaging\n2md.ico
+               -out n2md.wixobj packaging\n2md.wxs
+    light.exe -sval -out n2md-0.2.0-x64.msi n2md.wixobj
+
+  - 모든 사용자용(관리자 권한), C:\Program Files\n2md 에 설치한다.
+  - 시작 메뉴에 n2md 바로 가기, 시스템 PATH 에 설치 폴더를 더해 n2md 명령을 쓸 수 있게 한다.
+  - 받은 다듬기 모델(%LOCALAPPDATA%\n2md\models)과 설정은 제거할 때 남긴다.
+  - UpgradeCode 와 컴포넌트 GUID 는 영구 식별자다. 이후 릴리스에서 바꾸지 않는다.
+  - XML 주석 안에 연속 하이픈 두 개를 쓰지 않는다(CNDL0104).
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="n2md"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="from104"
+           UpgradeCode="830832C8-8923-4AC3-ADA1-8A61A3B1EDA6">
+
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Platform="x64"
+             Description="n2md: documents to Markdown"
+             Comments="https://github.com/from104/n2md" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of n2md is already installed." />
+    <Media Id="1" Cabinet="n2md.cab" EmbedCab="yes" />
+
+    <Icon Id="n2md.ico" SourceFile="$(var.Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="n2md.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/from104/n2md" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="n2md" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="Gui" Guid="ABA68A7A-5A97-4BA4-A823-12E0ADEABF73" Win64="yes">
+        <File Id="GuiExe" Source="$(var.Stage)\n2md-gui.exe" KeyPath="yes">
+          <Shortcut Id="MenuShortcut" Directory="ProgramMenuFolder" Name="n2md"
+                    Description="Convert documents to Markdown"
+                    WorkingDirectory="INSTALLFOLDER" Icon="n2md.ico" Advertise="yes" />
+        </File>
+      </Component>
+      <Component Id="Cli" Guid="44F0677A-B84A-4C9B-BA13-C378409DC4B0" Win64="yes">
+        <File Id="CliExe" Source="$(var.Stage)\n2md.exe" KeyPath="yes" />
+        <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Action="set"
+                     Part="last" System="yes" Permanent="no" />
+      </Component>
+      <Component Id="VulkanLoader" Guid="8F70BB70-712C-41CB-988B-980F175D1E2D" Win64="yes">
+        <File Id="VulkanDll" Source="$(var.Stage)\vulkan-1.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="Licenses" Guid="15DB31B2-65AE-4420-B756-43ADA205E785" Win64="yes">
+        <File Id="ThirdParty" Source="$(var.Stage)\THIRD_PARTY_LICENSES.html" KeyPath="yes" />
+        <File Id="SlintLicense" Source="$(var.Stage)\LICENSE-Slint-Royalty-free-2.0.md" />
+        <File Id="VulkanLicense" Source="$(var.Stage)\VulkanRT-License.txt" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="n2md" Level="1">
+      <ComponentRef Id="Gui" />
+      <ComponentRef Id="Cli" />
+      <ComponentRef Id="VulkanLoader" />
+      <ComponentRef Id="Licenses" />
+    </Feature>
+  </Product>
+</Wix>
