@@ -121,18 +121,19 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 
 `.github/workflows/rust-release.yml`
 
-- 실행 조건: 태그 `rust-v*` push, 수동 실행(`workflow_dispatch`), `rust/`·워크플로를 바꾼 PR.
+- 실행 조건: 태그 `v*`(옛 이름 `rust-v*` 도) push, 수동 실행(`workflow_dispatch`), `rust/`·워크플로를 바꾼 PR.
 - Linux (ubuntu-22.04): 시스템 의존성 → Vulkan SDK 1.4.335.0 tarball → SPIRV-Headers(`vulkan-sdk-1.4.335.0` 태그) → AppImage 런타임 → `packaging/build_appimage.sh`.
-- Windows (windows-latest): Vulkan SDK 설치판(무인 설치) → VulkanRT 구성 요소 zip → SPIRV-Headers → `cargo build --profile dist` GPU 판 → zip (`n2md-gui.exe`, `n2md.exe`, `vulkan-1.dll`, 라이선스 파일).
-- 산출물은 Actions artifact 로 남고 태그 실행이면 GitHub 릴리스에 붙는다.
+- Windows (windows-latest): Vulkan SDK 설치판(무인 설치) → VulkanRT 구성 요소 zip → SPIRV-Headers → MSVC 환경·Ninja → `cargo build --profile dist` GPU 판 → zip (`n2md-gui.exe`, `n2md.exe`, `vulkan-1.dll`, 라이선스 파일). `n2md-gui.exe` 에는 `n2md-gui/build.rs` 가 `winresource` 로 아이콘(`packaging/n2md.ico`)을 넣는다.
+- release (태그일 때만): 두 산출물을 받아 `SHA256SUMS` 를 만들고 `CHANGELOG.md` 의 `## [<버전>]` 절을 본문으로 초안 릴리스를 만든다. 태그 버전과 `rust/Cargo.toml` 버전이 다르거나 CHANGELOG 에 그 절이 없으면 실패한다.
+- 태그가 아닌 실행의 산출물은 Actions artifact 로만 남는다.
 
 릴리스 절차:
 
-1. `rust/Cargo.toml` 의 워크스페이스 버전과 `rust/packaging/io.github.from104.n2md.metainfo.xml` 의 `<release>` 를 올린다.
+1. `rust/Cargo.toml` 의 워크스페이스 버전과 `rust/packaging/io.github.from104.n2md.metainfo.xml` 의 `<release>` 를 올리고 `cargo update -w` 로 `Cargo.lock` 을 맞춘다.
 2. 의존성이 바뀌었으면 `THIRD_PARTY_LICENSES.html` 을 다시 만든다(아래).
-3. `CHANGELOG.md` 를 정리하고 커밋한다.
-4. `git tag rust-v<버전> && git push origin rust-v<버전>`.
-5. Actions 가 끝나면 릴리스의 AppImage 와 zip 을 내려받아 실행해 본다.
+3. `CHANGELOG.md` 에 `## [<버전>] <날짜>` 절을 쓰고 커밋한다.
+4. `git tag v<버전> && git push origin v<버전>`.
+5. Actions 가 끝나면 초안 릴리스의 AppImage 와 zip 을 받아 `sha256sum -c SHA256SUMS` 로 확인하고 실행해 본 뒤 게시한다.
 
 ## 라이선스 목록
 

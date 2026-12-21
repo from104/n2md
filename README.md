@@ -28,7 +28,7 @@ HWP·HWPX·PDF·Office·전자책·웹 문서와 이미지를 Markdown 으로 �
 | Windows x64 | `n2md-<버전>-windows-x86_64.zip` | 압축을 풀고 `n2md-gui.exe` 실행. 같은 폴더의 `n2md.exe` 가 CLI, `vulkan-1.dll` 은 GPU 드라이버가 없는 PC 용 Vulkan 로더 |
 | Flatpak | `rust/packaging/io.github.from104.n2md.yml` | 매니페스트만 있다. 빌드는 아직 시험하지 않았다 |
 
-배포 파일은 GitHub 릴리스(태그 `rust-v*`)와 Actions 산출물로 나온다. 직접 빌드하는 방법은 [docs/building.md](docs/building.md).
+배포 파일은 [GitHub 릴리스](https://github.com/from104/n2md/releases)(태그 `v*`, 첫 Rust 판은 `v0.2.0`)와 Actions 산출물로 나온다. 릴리스마다 `SHA256SUMS` 가 붙는다. 직접 빌드하는 방법은 [docs/building.md](docs/building.md).
 
 ### 시스템 요구사항
 

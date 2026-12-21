@@ -2,9 +2,10 @@
 
 주요 변경 사항 기록. 형식은 Keep a Changelog, 버전은 Semantic Versioning 을 따른다.
 
-## [Rust 0.1.0] 미출시
+## [0.2.0] 2026-12-21
 
-Rust+Slint 로 다시 만든 판. Python 판과 같은 저장소의 `rust/` 에 있다.
+Rust+Slint 로 다시 만든 첫 배포판. 코드는 `rust/` 에 있고 0.1.0 의 Python 판은 레거시로 남긴다.
+배포 파일: Linux AppImage(`n2md-0.2.0-x86_64.AppImage`), Windows zip(`n2md-0.2.0-windows-x86_64.zip`). 둘 다 GPU(Vulkan) 내장 엔진판이고 GPU 가 없으면 CPU 로 돈다.
 
 ### 추가
 
@@ -18,6 +19,8 @@ Rust+Slint 로 다시 만든 판. Python 판과 같은 저장소의 `rust/` 에 
 - GUI 화면 정돈: 사이드바 대신 머리줄 세그먼트(단일 파일·폴더 일괄), 파일 목록과 옵션 카드 하나(저장 위치·LLM 다듬기·확장자·하위 폴더를 설정 행으로), 아래 동작줄(진행 요약·막대·변환 단추), 접는 로그 서랍, 확장자 고르기 팝업. 빈 목록은 끌어 놓기 영역으로 보인다. 기본 창 800 × 680
 - Vulkan GPU 가속. Vulkan 장치가 없으면 CPU 로 동작
 - 패키징: AppImage 스크립트(Vulkan 로더 예비본 포함), Flatpak 매니페스트, 릴리스 CI(Linux AppImage, Windows zip)
+- Windows 실행 파일(`n2md-gui.exe`)에 앱 아이콘과 제품 정보 리소스
+- 릴리스 CI: 태그 `v*` 로 실행, 두 배포 파일과 `SHA256SUMS` 를 초안 릴리스 하나에 모아 붙이고 본문은 이 파일의 해당 버전 절로 채운다. 태그와 `rust/Cargo.toml` 버전이 다르면 멈춘다
 - 라이선스 표기: `THIRD_PARTY_LICENSES.html`, Slint 원문, 정보 화면의 AboutSlint·llama.cpp·Gemma 고지
 - 문서: 최상위 README 를 Rust 판 중심으로 재작성, `docs/architecture.md`·`building.md`·`testing.md`, 실측 비교 `rust/COMPARE.md`
 

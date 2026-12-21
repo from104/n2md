@@ -1,12 +1,13 @@
 # Rust 판 배포 파일 빌드: Linux AppImage, Windows exe (zip)
 # 배포판은 GPU(Vulkan) 내장 엔진판 하나다. GPU 가 없으면 CPU 로 돈다.
 # Vulkan 빌드에는 Vulkan SDK(헤더·로더·glslc)와 SPIRV-Headers(cmake 설정 포함)가 필요하다.
-# 태그 rust-v* 를 올리거나 수동 실행하거나 rust/ 를 바꾼 PR 에서 돈다. 결과는 Actions 산출물로 남고, 태그면 릴리스에 붙는다.
+# 태그 v*(옛 이름 rust-v* 도)를 올리거나 수동 실행하거나 rust/ 를 바꾼 PR 에서 돈다.
+# 결과는 Actions 산출물로 남는다. 태그면 release 작업이 두 파일과 SHA256SUMS 를 초안 릴리스에 붙인다.
 name: rust-release
 
 on:
   push:
-    tags: ["rust-v*"]
+    tags: ["v*", "rust-v*"]
   workflow_dispatch:
   pull_request:
     paths:
@@ -14,7 +15,7 @@ on:
       - ".github/workflows/rust-release.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 defaults:
   run:
@@ -68,10 +69,6 @@ jobs:
         with:
           name: n2md-linux-x86_64
           path: rust/dist/*.AppImage
-      - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: rust/dist/*.AppImage
 
   windows:
     runs-on: windows-latest
@@ -127,7 +124,44 @@ jobs:
         with:
           name: n2md-windows-x86_64
           path: rust/dist/*.zip
-      - if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+
+  # 두 작업이 각자 릴리스를 만들면 릴리스가 겹쳐 생길 수 있어 한 작업에서 모아 올린다.
+  # 초안으로 만든다. 받은 파일을 실행해 본 뒤 GitHub 에서 게시한다.
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          files: rust/dist/*.zip
+          path: out
+          merge-multiple: true
+      - name: 버전 확인·체크섬·릴리스 노트
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#rust-}"; ver="${ver#v}"
+          cargo_ver="$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)"
+          if [ "$ver" != "$cargo_ver" ]; then
+            echo "태그 $tag 와 rust/Cargo.toml 버전 $cargo_ver 가 다르다" >&2; exit 1
+          fi
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          # CHANGELOG.md 에서 "## [<버전>]" 절만 떼어 낸다
+          awk -v v="$ver" '
+            /^## \[/ { if (on) exit; if (index($0, "## [" v "]") == 1) { on = 1; next } }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG.md 에 [$ver] 절이 없다" >&2; exit 1
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: n2md ${{ github.ref_name }}
+          body_path: notes.md
+          files: out/*
