@@ -1025,10 +1025,16 @@ fn main() -> Result<(), slint::PlatformError> {
             p.send(Msg::Log(
                 "변환 엔진: Rust (Python 없이 모든 형식 변환)".into(),
             ));
-            if !n2md_core::convert::ocr::available() {
-                p.send(Msg::Log(
+            use n2md_core::convert::ocr;
+            match ocr::languages() {
+                None => p.send(Msg::Log(
                     "OCR: tesseract 를 찾지 못함 - 이미지·스캔 PDF 는 설치 안내만 저장됨".into(),
-                ));
+                )),
+                Some(_) if ocr::korean_missing() => p.send(Msg::Log(
+                    "OCR: 한국어 언어팩(kor)이 없음 - 한글을 제대로 읽지 못함, 언어팩을 설치할 것"
+                        .into(),
+                )),
+                Some(l) => p.send(Msg::Log(format!("OCR: tesseract 언어 {l}"))),
             }
             if n2md_core::convert::python_fallback_enabled() {
                 match python::bridge().setup() {
