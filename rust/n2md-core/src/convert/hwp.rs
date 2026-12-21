@@ -27,6 +27,22 @@ fn is_image_token(line: &str) -> bool {
     t.starts_with("[[RHWP_IMAGE:") && t.ends_with("]]")
 }
 
+/// rhwp 는 한 덩어리 안의 HWP 문단을 줄바꿈 하나로 잇는다. Markdown 에서는 그런 줄들이
+/// 한 문단으로 합쳐 보이므로 문단 사이에 빈 줄을 넣는다. 표 행끼리는 그대로 둔다.
+fn split_paragraphs(block: &str) -> String {
+    let mut out = String::new();
+    let mut prev_row = false;
+    for (i, line) in block.lines().enumerate() {
+        let row = line.trim_start().starts_with('|');
+        if i > 0 {
+            out.push_str(if row && prev_row { "\n" } else { "\n\n" });
+        }
+        out.push_str(line);
+        prev_row = row;
+    }
+    out
+}
+
 /// 쪽별 Markdown 들을 하나로 합친다.
 pub fn merge_pages(pages: &[String]) -> String {
     let mut seen_tables: HashSet<String> = HashSet::new();
@@ -45,7 +61,7 @@ pub fn merge_pages(pages: &[String]) -> String {
             if block.starts_with('|') && !seen_tables.insert(block.to_string()) {
                 continue;
             }
-            blocks.push(block.to_string());
+            blocks.push(split_paragraphs(block));
         }
     }
     tidy(&blocks.join("\n\n"))
@@ -171,5 +187,17 @@ mod tests {
             "제목\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n본문\n"
         );
         assert!(!is_page_number("- 가 -"));
+    }
+
+    #[test]
+    fn paragraphs_get_blank_lines() {
+        assert_eq!(
+            split_paragraphs("1. 요약\n첫 문단\n둘째 문단"),
+            "1. 요약\n\n첫 문단\n\n둘째 문단"
+        );
+        assert_eq!(
+            split_paragraphs("앞\n| a |\n| --- |\n| 1 |\n뒤"),
+            "앞\n\n| a |\n| --- |\n| 1 |\n\n뒤"
+        );
     }
 }

@@ -6,6 +6,7 @@
 
 ### 수정
 
+- HWP·HWPX 의 문단이 줄바꿈 하나로만 이어져 Markdown 에서 한 문단으로 합쳐 보이던 문제 해결(문단 사이에 빈 줄). 다듬기 결과가 계산 경로(GPU·CPU·Windows)에 따라 크게 갈리던 원인이기도 했다. 같은 문서 9개에서 GPU 와 CPU 결과가 같아졌다
 - CLI `--output` 의 폴더가 없으면 다듬기를 끝낸 뒤 저장에서 실패하던 문제 해결(폴더를 만든다)
 - AppImage GUI 가 `libxkbcommon-x11` 등 X11 보조 라이브러리가 없는 시스템(창 관리자만 깐 시스템, 컨테이너)에서 시작하지 못하던 문제 해결. libxkbcommon, libxkbcommon-x11, libxcb-xkb, libXcursor, libXfixes 예비본을 넣고 AppRun 이 시스템에 없는 것만 잇는다
 
