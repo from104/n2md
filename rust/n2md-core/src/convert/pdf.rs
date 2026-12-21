@@ -213,7 +213,7 @@ pub fn pdf_to_markdown(path: &Path) -> Result<String> {
             tidy(&format!("{note}\n{md}"))
         });
     }
-    Ok(tidy(&ocr_pages(&parser, pages)))
+    Ok(ocr::with_korean_note(tidy(&ocr_pages(&parser, pages))))
 }
 
 impl Converter for Pdf {

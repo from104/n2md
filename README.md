@@ -103,11 +103,12 @@ GUI 내장 엔진 행의 "모델 받기" 단추 또는 `n2md model-download` 로
 | `N2MD_LLM_THREADS` | 내장 엔진 CPU 스레드 | 논리 코어의 절반, 최대 8 |
 | `N2MD_LLM_GPU_LAYERS` | 내장 엔진이 GPU 에 올릴 층 수 | GPU판 999(전부), `0` 이면 CPU 만 |
 | `N2MD_TESSERACT` | tesseract 실행 파일 | `PATH`, Windows 기본 설치 경로 |
+| `N2MD_OCR_LANG` | OCR 언어(`jpn+eng` 꼴, 설치된 것만 씀) | `kor+eng` 중 설치된 것 |
 | `N2MD_WAYLAND` | `1` 이면 Wayland 로 띄움 (끌어 놓기 안 됨) | 끔 |
 
 ## OCR (선택)
 
-이미지와 스캔 PDF 는 시스템 tesseract 를 부른다. 없으면 변환 결과에 설치 안내를 쓰고 나머지 형식은 그대로 동작한다. 설치된 언어 팩을 모두 쓴다.
+이미지와 스캔 PDF 는 시스템 tesseract 를 부른다. 없으면 변환 결과에 설치 안내를 쓰고 나머지 형식은 그대로 동작한다. 언어는 기본으로 `kor+eng` 를 쓴다. 한국어를 앞에 두어야 한글 띄어쓰기가 맞는다. 다른 언어는 `N2MD_OCR_LANG` 으로 고른다. 한국어 언어팩이 없으면 GUI 기록과 변환 결과 앞에 경고를 쓴다.
 
 ```bash
 # Debian·Ubuntu
@@ -116,7 +117,7 @@ sudo apt install tesseract-ocr tesseract-ocr-kor
 sudo dnf install tesseract tesseract-langpack-kor
 ```
 
-Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wiki)을 설치하고 언어에서 Korean 을 고른다. `C:\Program Files\Tesseract-OCR` 는 자동으로 찾는다.
+Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wiki)을 설치하고 언어에서 Korean 을 고른다. `C:\Program Files\Tesseract-OCR` 는 자동으로 찾는다. 설치판 기본값(무인 설치 `/S` 포함)은 `eng`·`osd` 만 깔기 때문에 Korean 을 따로 골라야 한다. 관리자 권한 없이 언어를 더하려면 [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) 의 `kor.traineddata` 와 `eng.traineddata` 를 `%USERPROFILE%\tessdata` (Linux 는 `~/tessdata`)에 둔다. 이 폴더는 `eng.traineddata` 가 있을 때만 쓴다.
 
 ## 알려진 제한
 
