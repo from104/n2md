@@ -25,7 +25,7 @@ HWP·HWPX·PDF·Office·전자책·웹 문서와 이미지를 Markdown 으로 �
 | 대상 | 파일 | 설치 |
 |---|---|---|
 | Linux x86_64 | `n2md-<버전>-x86_64.AppImage` (약 46MB), `install-appimage.sh` | 두 파일을 같은 폴더에 받고 `sh install-appimage.sh` 를 실행하면 앱 메뉴·아이콘과 `n2md` 명령(`~/.local/bin`)이 생긴다. 관리자 권한은 필요 없고 `--uninstall` 로 지운다. 설치 없이 `chmod +x n2md-*.AppImage` 후 바로 실행해도 된다. 인자 없이 실행하면 GUI, `convert`·`model-download` 를 붙이면 CLI |
-| Windows x64 | `n2md-<버전>-windows-x86_64.zip` | 압축을 풀고 `n2md-gui.exe` 실행. 같은 폴더의 `n2md.exe` 가 CLI, `vulkan-1.dll` 은 GPU 드라이버가 없는 PC 용 Vulkan 로더 |
+| Windows x64 | `n2md-<버전>-x64.msi` | 실행하면 `C:\Program Files\n2md` 에 설치하고(관리자 권한) 시작 메뉴에 n2md 를 등록한다. 설치 폴더가 PATH 에 들어가 새 터미널에서 `n2md` 명령(CLI)을 쓸 수 있다. 제거는 설정의 앱 목록에서 한다. 함께 설치되는 `vulkan-1.dll` 은 GPU 드라이버가 없는 PC 용 Vulkan 로더 |
 | Flatpak | `rust/packaging/io.github.from104.n2md.yml` | 매니페스트만 있다. 빌드는 아직 시험하지 않았다 |
 
 배포 파일은 [GitHub 릴리스](https://github.com/from104/n2md/releases)(태그 `v*`, 첫 Rust 판은 `v0.2.0`)와 Actions 산출물로 나온다. 릴리스마다 `SHA256SUMS` 가 붙는다. 직접 빌드하는 방법은 [docs/building.md](docs/building.md).
@@ -122,7 +122,7 @@ Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wik
 ## 알려진 제한
 
 - Linux Wayland 세션에서는 끌어 놓기를 받기 위해 X11(Xwayland)로 띄운다. winit 0.30 이 Wayland 끌어 놓기를 지원하지 않기 때문이다. `N2MD_WAYLAND=1` 이면 Wayland 로 띄우고 끌어 놓기는 쓸 수 없다.
-- Windows 판은 CI 에서 빌드하며 실제 Windows PC 에서는 아직 실행해 보지 않았다. Flatpak 도 빌드 시험 전이다. macOS 판은 없다.
+- Windows 판은 Windows 11 가상 머신(GPU 없음)에서만 시험했다. Flatpak 은 빌드 시험 전이다. macOS 판은 없다.
 - 로컬 서버 백엔드는 LM Studio 로 시험했다. Ollama 기본값(`gemma4:e2b`)은 실제 Ollama 로 시험하지 않았다.
 - 표가 많은 문서는 표를 다듬지 않으므로 표 서식은 변환기 결과 그대로다.
 - 내장 엔진은 GPU 의 첫 실행에서 셰이더를 준비하느라 오래 걸릴 수 있다.
