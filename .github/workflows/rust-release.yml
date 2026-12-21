@@ -38,7 +38,7 @@ jobs:
       - name: 시스템 의존성
         run: |
           sudo apt-get update
-          sudo apt-get install -y squashfs-tools libfontconfig1-dev libxkbcommon-dev \
+          sudo apt-get install -y squashfs-tools libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libxcursor1 \
             libwayland-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
       - name: Vulkan SDK
         working-directory: ${{ runner.temp }}
@@ -64,11 +64,15 @@ jobs:
             https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
           echo "APPIMAGE_RUNTIME=$PWD/runtime-x86_64" >> "$GITHUB_ENV"
       - name: 빌드
-        run: packaging/build_appimage.sh
+        run: |
+          packaging/build_appimage.sh
+          cp packaging/install-appimage.sh dist/
       - uses: actions/upload-artifact@v4
         with:
           name: n2md-linux-x86_64
-          path: rust/dist/*.AppImage
+          path: |
+            rust/dist/*.AppImage
+            rust/dist/install-appimage.sh
 
   windows:
     runs-on: windows-latest
