@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=n2md
+GenericName=Document to Markdown Converter
+GenericName[ko]=문서 → Markdown 변환기
+Comment=Convert HWP, PDF, DOCX and more to Markdown
+Comment[ko]=HWP·PDF·DOCX 등 문서를 Markdown 으로 변환
+Exec=n2md-gui %F
+Icon=io.github.from104.n2md
+Terminal=false
+Categories=Office;Utility;TextTools;
+Keywords=markdown;converter;hwp;hwpx;pdf;docx;ocr;
+MimeType=application/pdf;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel;text/csv;application/epub+zip;text/html;application/vnd.oasis.opendocument.text;application/rtf;application/x-hwp;application/haansofthwp;application/vnd.hancom.hwpx;image/png;image/jpeg;

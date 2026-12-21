@@ -44,7 +44,7 @@ def run_gui():
     ensure_venv()
     py = get_venv_python()
     print("[n2md] Launching GUI...")
-    subprocess.call([str(py), str(PROJECT_DIR / "gui.py")])
+    subprocess.call([str(py), str(PROJECT_DIR / "gui_qt.py")])
 
 
 def run_cli(extra_args):

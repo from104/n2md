@@ -1,0 +1,18 @@
+[package]
+name = "n2md-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "n2md"
+path = "src/main.rs"
+
+[features]
+embedded-llm = ["n2md-core/embedded-llm"]
+embedded-llm-vulkan = ["n2md-core/embedded-llm-vulkan"]
+
+[dependencies]
+n2md-core.workspace = true
+clap = { version = "4.5", features = ["derive"] }

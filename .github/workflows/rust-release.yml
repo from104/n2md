@@ -1,0 +1,167 @@
+# Rust 판 배포 파일 빌드: Linux AppImage, Windows exe (zip)
+# 배포판은 GPU(Vulkan) 내장 엔진판 하나다. GPU 가 없으면 CPU 로 돈다.
+# Vulkan 빌드에는 Vulkan SDK(헤더·로더·glslc)와 SPIRV-Headers(cmake 설정 포함)가 필요하다.
+# 태그 v*(옛 이름 rust-v* 도)를 올리거나 수동 실행하거나 rust/ 를 바꾼 PR 에서 돈다.
+# 결과는 Actions 산출물로 남는다. 태그면 release 작업이 두 파일과 SHA256SUMS 를 초안 릴리스에 붙인다.
+name: rust-release
+
+on:
+  push:
+    tags: ["v*", "rust-v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust-release.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+
+env:
+  VULKAN_SDK_VERSION: 1.4.335.0
+  # llama-cpp-sys-2 의 cmake 가 SPIRV-Headers 를 찾게 하고, 헤더 경로를 컴파일러에 직접 넘긴다
+  SPIRV_TAG: vulkan-sdk-1.4.335.0
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: 시스템 의존성
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y squashfs-tools libfontconfig1-dev libxkbcommon-dev \
+            libwayland-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+      - name: Vulkan SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o vk.tar.xz \
+            "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz"
+          mkdir vulkan && tar -xJf vk.tar.xz -C vulkan
+          SDK="$PWD/vulkan/$VULKAN_SDK_VERSION/x86_64"
+          echo "VULKAN_SDK=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$SDK/lib" >> "$GITHUB_ENV"
+      - name: SPIRV-Headers
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone -q --depth 1 --branch "$SPIRV_TAG" https://github.com/KhronosGroup/SPIRV-Headers.git
+          cmake -S SPIRV-Headers -B spv-build -DCMAKE_INSTALL_PREFIX="$PWD/spirv" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          cmake --install spv-build
+          echo "SPIRV-Headers_ROOT=$PWD/spirv" >> "$GITHUB_ENV"
+          echo "CXXFLAGS=-I$PWD/spirv/include" >> "$GITHUB_ENV"
+      - name: AppImage 런타임
+        run: |
+          curl -fsSL -o runtime-x86_64 \
+            https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          echo "APPIMAGE_RUNTIME=$PWD/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: 빌드
+        run: packaging/build_appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n2md-linux-x86_64
+          path: rust/dist/*.AppImage
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Vulkan SDK
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $v = $env:VULKAN_SDK_VERSION
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe" -OutFile vk.exe
+          Start-Process -Wait -FilePath .\vk.exe -ArgumentList "--root","C:\VulkanSDK\$v","--accept-licenses","--default-answer","--confirm-command","install"
+          "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -Append $env:GITHUB_ENV
+          "C:\VulkanSDK\$v\Bin" | Out-File -Append $env:GITHUB_PATH
+          # 로더가 없는 PC(가상 머신, GPU 드라이버 없음)에서도 실행되도록 vulkan-1.dll 을 함께 묶는다
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanRT-X64-$v-Components.zip" -OutFile rt.zip
+          Expand-Archive rt.zip -DestinationPath vkrt
+          "VKRT=$((Resolve-Path "vkrt\VulkanRT-X64-$v-Components").Path)" | Out-File -Append $env:GITHUB_ENV
+      - name: SPIRV-Headers
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone -q --depth 1 --branch $env:SPIRV_TAG https://github.com/KhronosGroup/SPIRV-Headers.git
+          cmake -S SPIRV-Headers -B spv-build -DCMAKE_INSTALL_PREFIX="$PWD/spirv" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          cmake --install spv-build
+          $p = "$PWD/spirv" -replace '\\','/'
+          "SPIRV-Headers_ROOT=$p" | Out-File -Append $env:GITHUB_ENV
+          "CXXFLAGS=-I$p/include" | Out-File -Append $env:GITHUB_ENV
+      # Visual Studio 생성기(다중 구성)에서는 ggml-vulkan 의 vulkan-shaders-gen 하위 프로젝트 설치 단계가
+      # cmake_install.cmake 를 못 찾고 실패한다. MSVC 환경을 켜고 Ninja 생성기로 빌드한다.
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+      - name: 빌드
+        env:
+          CMAKE_GENERATOR: Ninja
+        run: cargo build --profile dist -p n2md-gui -p n2md-cli --features n2md-gui/embedded-llm-vulkan,n2md-cli/embedded-llm-vulkan
+      - name: 묶기
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $d = "dist/n2md-$v-windows-x86_64"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item target/dist/n2md-gui.exe, target/dist/n2md.exe, THIRD_PARTY_LICENSES.html, packaging/LICENSE-Slint-Royalty-free-2.0.md $d
+          Copy-Item "$env:VKRT/x64/vulkan-1.dll", "$env:VKRT/VulkanRT-License.txt" $d
+          Compress-Archive -Path $d -DestinationPath "$d.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n2md-windows-x86_64
+          path: rust/dist/*.zip
+
+  # 두 작업이 각자 릴리스를 만들면 릴리스가 겹쳐 생길 수 있어 한 작업에서 모아 올린다.
+  # 초안으로 만든다. 받은 파일을 실행해 본 뒤 GitHub 에서 게시한다.
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: 버전 확인·체크섬·릴리스 노트
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#rust-}"; ver="${ver#v}"
+          cargo_ver="$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)"
+          if [ "$ver" != "$cargo_ver" ]; then
+            echo "태그 $tag 와 rust/Cargo.toml 버전 $cargo_ver 가 다르다" >&2; exit 1
+          fi
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          # CHANGELOG.md 에서 "## [<버전>]" 절만 떼어 낸다
+          awk -v v="$ver" '
+            /^## \[/ { if (on) exit; if (index($0, "## [" v "]") == 1) { on = 1; next } }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "CHANGELOG.md 에 [$ver] 절이 없다" >&2; exit 1
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: n2md ${{ github.ref_name }}
+          body_path: notes.md
+          files: out/*

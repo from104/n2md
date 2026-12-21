@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.from104.n2md</id>
+  <name>n2md</name>
+  <summary>Nothing to Markdown — Document converter</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <launchable type="desktop-id">io.github.from104.n2md.desktop</launchable>
+  <description>
+    <p>
+      n2md converts HWP, HWPX, PDF, DOCX, PPTX, XLSX, XLS, CSV, EPUB, HTML,
+      ODT, RTF, TXT and images to Markdown. Native Rust build with a Slint GUI:
+      drag-and-drop, batch folder conversion, OCR for scanned PDFs and images
+      through Tesseract, and optional LLM polishing with a local
+      OpenAI-compatible server or Gemini.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/from104/n2md</url>
+  <url type="bugtracker">https://github.com/from104/n2md/issues</url>
+  <developer id="io.github.from104">
+    <name>Gi-hyeon Seo</name>
+  </developer>
+  <releases>
+    <release version="0.2.0" date="2026-12-21"/>
+    <release version="0.1.0" date="2026-04-05"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

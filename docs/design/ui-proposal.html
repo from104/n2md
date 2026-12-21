@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono&display=swap">
+<title>n2md 정돈된 UI 제안</title>
+<style>
+/* UNIM 디자인 토큰 (docs/branding/design-tokens.md) */
+.dark{--bg:#0f1115;--surface:#16181d;--raised:#1f2228;--field:#1b1e24;--off:#3a3f4a;
+ --line:rgba(255,255,255,.07);--line-strong:rgba(255,255,255,.16);
+ --text:#e8eaef;--dim:#8c93a3;--faint:#5f6675;
+ --accent:#6ea6ff;--accent-bg:#3b82f6;--accent-soft:rgba(110,166,255,.16);
+ --ok:#4ade9a;--ok-soft:rgba(74,222,154,.12);--warn:#e8c04a;--error:#ff8f66;--error-soft:rgba(255,143,102,.16);
+ --shadow-raised:0 1px 2px rgba(0,0,0,.4);--shadow-card:none}
+.light{--bg:#f5f6f8;--surface:#fff;--raised:#eceef2;--field:#fff;--off:#c9cdd5;
+ --line:rgba(16,24,40,.08);--line-strong:rgba(16,24,40,.18);
+ --text:#161922;--dim:#5d6473;--faint:#8b919e;
+ --accent:#2563eb;--accent-bg:#2563eb;--accent-soft:rgba(37,99,235,.10);
+ --ok:#15803d;--ok-soft:rgba(21,128,61,.09);--warn:#a16207;--error:#c2410c;--error-soft:rgba(234,88,12,.12);
+ --shadow-raised:0 1px 2px rgba(16,24,40,.12);--shadow-card:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.05)}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Noto Sans KR",system-ui,sans-serif;background:#2a2d33;padding:32px;display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px}
+.board>h2{color:#cfd3da;font-size:14px;font-weight:700}
+.board>p{color:#9aa0ab;font-size:12px;max-width:760px;line-height:1.6}
+.win{width:760px;height:640px;background:var(--bg);color:var(--text);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;font-size:13px}
+/* 머리줄 */
+.hdr{height:56px;flex:none;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--line);gap:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px;width:150px}
+.logo i{width:28px;height:28px;border-radius:8px;background:var(--accent-bg);display:grid;place-items:center;color:#fff;font-style:normal;font-size:12px;font-weight:700}
+.seg{margin:0 auto;display:flex;background:var(--raised);border-radius:10px;padding:3px}
+.seg b{height:30px;padding:0 16px;display:grid;place-items:center;border-radius:8px;font-weight:500;color:var(--dim)}
+.seg b.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-raised)}
+.tools{width:150px;display:flex;justify-content:flex-end;gap:4px}
+.ib{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--dim);font-size:15px}
+/* 본문 */
+.body{flex:1;min-height:0;padding:16px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow-card)}
+.drop{flex:1;min-height:0;border:1.5px dashed var(--line-strong);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dim)}
+.drop .big{width:48px;height:48px;border-radius:14px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:22px}
+.drop strong{color:var(--text);font-size:15px;font-weight:700}
+.drop small{font-size:12px}
+.list{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.lhead{height:44px;display:flex;align-items:center;padding:0 8px 0 16px;border-bottom:1px solid var(--line);gap:8px}
+.lhead .t{font-weight:700}
+.lhead .c{color:var(--dim);font-size:12px}
+.lhead .sp{flex:1}
+.row{height:40px;display:flex;align-items:center;gap:10px;padding:0 8px 0 16px;border-bottom:1px solid var(--line)}
+.row .ic{width:16px;height:18px;border:1.5px solid var(--dim);border-radius:3px;flex:none}
+.row .n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .p{color:var(--faint);font-size:12px}
+.st{font-size:12px;font-weight:500;white-space:nowrap}
+.st.ok{color:var(--ok)}.st.run{color:var(--accent)}.st.err{color:var(--error)}.st.wait{color:var(--faint)}
+.x{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--faint)}
+.btn{height:34px;padding:0 14px;border-radius:10px;display:inline-grid;place-items:center;font-weight:500;font-size:13px;background:var(--raised);color:var(--text);white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--dim)}
+.btn.pri{background:var(--accent-bg);color:#fff}
+.btn.lg{height:40px;padding:0 22px;font-weight:700}
+.btn.dis{opacity:.45}
+/* 설정 행 */
+.opts{flex:none}
+.opt{height:48px;display:flex;align-items:center;gap:12px;padding:0 16px}
+.opt+.opt{border-top:1px solid var(--line)}
+.opt .k{width:88px;color:var(--dim);font-size:12px;font-weight:500;flex:none}
+.opt .v{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.opt .v.mono{font-family:"JetBrains Mono",monospace;font-size:12px}
+.opt .v.dim{color:var(--faint)}
+.link{color:var(--accent);font-weight:500;font-size:12px;white-space:nowrap}
+.sw{width:44px;height:26px;border-radius:13px;background:var(--off);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff}
+.sw.on{background:var(--accent-bg)}.sw.on::after{left:21px}
+.chips{display:flex;gap:4px;flex-wrap:nowrap;overflow:hidden}
+.chip{height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
+.chip.offc{background:var(--raised);color:var(--faint)}
+/* 하단 동작줄 */
+.foot{height:64px;flex:none;display:flex;align-items:center;gap:14px;padding:0 16px;border-top:1px solid var(--line);background:var(--surface)}
+.prog{flex:1;display:flex;flex-direction:column;gap:6px}
+.prog .l{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}
+.prog .l b{color:var(--text);font-weight:500}
+.bar{height:4px;border-radius:2px;background:var(--raised);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent-bg);border-radius:2px}
+.ready{flex:1;color:var(--dim);font-size:12px}
+.loglink{color:var(--dim);font-size:12px;display:flex;align-items:center;gap:4px}
+/* 로그 서랍 */
+.drawer{flex:none;height:150px;background:var(--field);border-top:1px solid var(--line);font-family:"JetBrains Mono",monospace;font-size:11.5px;line-height:1.7;padding:10px 16px;color:var(--dim);overflow:hidden}
+.drawer .e{color:var(--error)}.drawer .o{color:var(--ok)}
+</style>
+</head>
+<body>
+
+<!-- A: 단일 파일, 빈 상태 (다크) -->
+<section class="board" id="a">
+<h2>A. 단일 파일, 처음 화면 (다크)</h2>
+<p>왼쪽 사이드바를 없애고 모드는 머리줄 가운데 세그먼트로 옮겼다. 처음 화면에서 눈에 들어오는 것은 끌어 놓기 영역과 "파일 추가" 하나뿐이다. 옵션은 카드 하나에 행으로 묶었고, 변환 단추는 아래 동작줄 오른쪽에 둔다.</p>
+<div class="win dark">
+ <div class="hdr"><div class="logo"><i>md</i>n2md</div>
+  <div class="seg"><b class="on">단일 파일</b><b>폴더 일괄</b></div>
+  <div class="tools"><span class="ib">◐</span><span class="ib">ⓘ</span></div></div>
+ <div class="body">
+  <div class="drop"><div class="big">＋</div><strong>변환할 파일을 끌어 놓으세요</strong>
+   <small>HWP · HWPX · PDF · DOCX · PPTX · XLSX · EPUB · HTML · 이미지 …</small>
+   <span class="btn pri" style="margin-top:6px">파일 추가</span></div>
+  <div class="card opts">
+   <div class="opt"><span class="k">저장 위치</span><span class="v dim">원본 파일 옆</span><span class="link">변경</span></div>
+   <div class="opt"><span class="k">LLM 다듬기</span><span class="v dim">서식만 정리하고 낱말은 바꾸지 않는다</span><span class="sw"></span></div>
+  </div>
+ </div>
+ <div class="foot"><span class="ready">파일을 추가하면 변환할 수 있다</span><span class="btn pri lg dis">변환 시작</span></div>
+</div>
+</section>
+
+<!-- B: 변환 중 (다크) -->
+<section class="board" id="b">
+<h2>B. 파일 4개, 변환 중 (다크)</h2>
+<p>목록은 표 한 줄 40px로 촘촘하게, 상태는 줄 오른쪽 글자 하나로만 보인다(색 바탕 행 없음). 진행은 동작줄의 얇은 막대와 한 줄 요약으로 충분하다. 로그는 평소 접어 두고 "로그"를 누르면 아래 서랍으로 열린다.</p>
+<div class="win dark">
+ <div class="hdr"><div class="logo"><i>md</i>n2md</div>
+  <div class="seg"><b class="on">단일 파일</b><b>폴더 일괄</b></div>
+  <div class="tools"><span class="ib">◐</span><span class="ib">ⓘ</span></div></div>
+ <div class="body">
+  <div class="card list">
+   <div class="lhead"><span class="t">파일</span><span class="c">4개</span><span class="sp"></span><span class="btn ghost">＋ 추가</span><span class="btn ghost">비우기</span></div>
+   <div class="row"><span class="ic"></span><span class="n">2026 사업계획서.hwp <span class="p">~/문서/센터</span></span><span class="st ok">완료</span><span class="x">✕</span></div>
+   <div class="row"><span class="ic"></span><span class="n">회의록_1219.hwpx <span class="p">~/문서/센터</span></span><span class="st ok">완료</span><span class="x">✕</span></div>
+   <div class="row"><span class="ic"></span><span class="n">예산안.xlsx <span class="p">~/다운로드</span></span><span class="st run">변환 중…</span><span class="x">✕</span></div>
+   <div class="row"><span class="ic"></span><span class="n">notes.md <span class="p">~/다운로드</span></span><span class="st err">지원하지 않는 형식</span><span class="x">✕</span></div>
+  </div>
+  <div class="card opts">
+   <div class="opt"><span class="k">저장 위치</span><span class="v mono">~/문서/변환결과</span><span class="link">변경</span></div>
+   <div class="opt"><span class="k">LLM 다듬기</span><span class="v">내장 엔진 · Gemma 4 E2B</span><span class="link">설정</span><span class="sw on"></span></div>
+  </div>
+ </div>
+ <div class="foot"><div class="prog"><div class="l"><span><b>3 / 4</b> 변환 중 · 예산안.xlsx</span><span class="loglink">로그 ▴</span></div><div class="bar"><i style="width:62%"></i></div></div><span class="btn lg">취소</span></div>
+ <div class="drawer">── 파일 변환 시작 (총 4개)<br><span class="o">✓</span> 2026 사업계획서.hwp → 2026 사업계획서.md (1.2초)<br><span class="o">✓</span> 회의록_1219.hwpx → 회의록_1219.md (0.4초)<br>&nbsp;&nbsp;변환 중: 예산안.xlsx<br><span class="e">✕</span> notes.md: 지원하지 않는 확장자 .md</div>
+</div>
+</section>
+
+<!-- C: 폴더 일괄 (라이트) -->
+<section class="board" id="c">
+<h2>C. 폴더 일괄 (라이트)</h2>
+<p>확장자 체크박스 19개 격자가 화면의 절반을 차지하던 것을 옵션 행 하나로 줄였다. 칩으로 요약해 보이고 "변경"을 누르면 팝업에서 고른다. 하위 폴더 포함은 스위치 행이다.</p>
+<div class="win light">
+ <div class="hdr"><div class="logo"><i>md</i>n2md</div>
+  <div class="seg"><b>단일 파일</b><b class="on">폴더 일괄</b></div>
+  <div class="tools"><span class="ib">◐</span><span class="ib">ⓘ</span></div></div>
+ <div class="body">
+  <div class="card list">
+   <div class="lhead"><span class="t">폴더</span><span class="c">2개 · 파일 37개</span><span class="sp"></span><span class="btn ghost">＋ 추가</span><span class="btn ghost">비우기</span></div>
+   <div class="row"><span class="ic" style="border-radius:2px 6px 2px 2px"></span><span class="n">센터 문서 <span class="p">~/문서/센터 · 29개</span></span><span class="st wait">대기</span><span class="x">✕</span></div>
+   <div class="row"><span class="ic" style="border-radius:2px 6px 2px 2px"></span><span class="n">자료집 <span class="p">~/다운로드/자료집 · 8개</span></span><span class="st wait">대기</span><span class="x">✕</span></div>
+  </div>
+  <div class="card opts">
+   <div class="opt"><span class="k">확장자</span><span class="chips"><span class="chip">pdf</span><span class="chip">hwp</span><span class="chip">hwpx</span><span class="chip">docx</span><span class="chip">xlsx</span><span class="chip">pptx</span><span class="chip offc">+13</span></span><span class="v"></span><span class="link">변경</span></div>
+   <div class="opt"><span class="k">하위 폴더</span><span class="v">하위 폴더까지 포함</span><span class="sw on"></span></div>
+   <div class="opt"><span class="k">저장 위치</span><span class="v dim">입력 폴더 안</span><span class="link">변경</span></div>
+   <div class="opt"><span class="k">LLM 다듬기</span><span class="v dim">서식만 정리하고 낱말은 바꾸지 않는다</span><span class="sw"></span></div>
+  </div>
+ </div>
+ <div class="foot"><span class="ready">파일 37개 변환 준비됨</span><span class="loglink">로그 ▾</span><span class="btn pri lg">일괄 변환 시작</span></div>
+</div>
+</section>
+
+</body>
+</html>

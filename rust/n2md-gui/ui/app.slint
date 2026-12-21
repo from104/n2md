@@ -1,0 +1,1293 @@
+// n2md GUI. 화면 골격은 docs/design/system/README.md
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+
+export struct Item {
+    path: string,
+    display: string,
+    // 0 대기, 1 완료, 2 오류, 3 일부 성공
+    status: int,
+    badge: string,
+}
+
+export struct ExtItem {
+    name: string,
+    checked: bool,
+}
+
+// 디자인 토큰: UNIM docs/branding/design-tokens.md 의 기준값을 따른다.
+// 이름도 UNIM 과 같게 둔다. "n2md 확장" 표시는 UNIM 에 없어 여기서 더한 값이다.
+export global Theme {
+    in-out property <bool> dark: true;
+
+    // 바탕과 면
+    out property <color> bg:          dark ? #0f1115 : #f5f6f8;
+    out property <color> surface:     dark ? #16181d : #ffffff;
+    out property <color> raised:      dark ? #1f2228 : #eceef2;
+    out property <color> field:       dark ? #1b1e24 : #ffffff;
+    out property <color> off:         dark ? #3a3f4a : #c9cdd5;
+    // 선
+    out property <color> line:        dark ? #ffffff12 : #10182814;   // .07 / .08
+    out property <color> line-strong: dark ? #ffffff29 : #1018282e;   // .16 / .18
+    // 글자
+    out property <color> text:        dark ? #e8eaef : #161922;
+    out property <color> text-dim:    dark ? #8c93a3 : #5d6473;
+    out property <color> text-faint:  dark ? #5f6675 : #8b919e;       // n2md 확장: 빈 칸 안내, 꺼진 글
+    out property <color> on-accent:   #ffffff;
+    // 강조와 상태
+    out property <color> accent:      dark ? #6ea6ff : #2563eb;
+    out property <color> accent-bg:   dark ? #3b82f6 : #2563eb;
+    out property <color> accent-bg-hover: dark ? #2f6fe0 : #1d4ed8;   // n2md 확장
+    out property <color> accent-soft: dark ? #6ea6ff29 : #2563eb1a;   // .16 / .10
+    out property <color> ok:          dark ? #4ade9a : #15803d;
+    out property <color> ok-soft:     dark ? #4ade9a1f : #15803d17;   // n2md 확장: .12 / .09
+    out property <color> warn:        dark ? #e8c04a : #a16207;
+    out property <color> warn-soft:   dark ? #e8c04a1f : #a1620717;   // .12 / .09
+    out property <color> error:       dark ? #ff8f66 : #c2410c;
+    out property <color> error-soft:  dark ? #ff8f6629 : #ea580c1f;   // .16 / .12
+
+    // 모서리
+    out property <length> radius-xs: 6px;
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 10px;
+    out property <length> radius-lg: 12px;
+    out property <length> radius-card: 16px;
+    out property <length> radius-dialog: 18px;
+
+    // 글꼴
+    out property <string> font-sans: "Noto Sans KR";
+    in property <string> mono-font: "JetBrains Mono";
+}
+
+
+// 문서·폴더 아이콘 (이모지 대신 도형으로 그린다)
+component KindIcon inherits Rectangle {
+    in property <bool> folder;
+    in property <color> tint: Theme.text-dim;
+    width: 16px;
+    height: 16px;
+    if folder: Rectangle {
+        x: 0px; y: 2px; width: 7px; height: 4px;
+        border-radius: 1px;
+        background: root.tint;
+    }
+    if folder: Rectangle {
+        x: 0px; y: 4px; width: 16px; height: 10px;
+        border-radius: 2px;
+        background: root.tint;
+    }
+    if !folder: Rectangle {
+        x: 2px; y: 0px; width: 12px; height: 16px;
+        border-radius: 2px;
+        border-width: 1.5px;
+        border-color: root.tint;
+    }
+    if !folder: Rectangle {
+        x: 5px; y: 5px; width: 6px; height: 1.5px;
+        background: root.tint;
+    }
+    if !folder: Rectangle {
+        x: 5px; y: 9px; width: 6px; height: 1.5px;
+        background: root.tint;
+    }
+}
+
+// 주 버튼 (accent-bg 바탕)
+component AccentButton inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 500;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 34px;
+    min-width: txt.preferred-width + 28px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-md;
+    background: !enabled ? Theme.raised : ta.has-hover ? Theme.accent-bg-hover : Theme.accent-bg;
+    txt := Text {
+        text: root.text;
+        color: root.enabled ? Theme.on-accent : Theme.text-faint;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 보조 버튼: 평소 바탕 없음, hover 때 raised
+component GhostButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> filled;
+    callback clicked();
+    height: 30px;
+    min-width: txt.preferred-width + 24px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-sm;
+    background: ta.has-hover || root.filled ? Theme.raised : transparent;
+    txt := Text {
+        text: root.text;
+        color: ta.has-hover ? Theme.text : Theme.text-dim;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 글자 링크 ("변경", "설정")
+component LinkButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 28px;
+    min-width: txt.preferred-width + 12px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-xs;
+    background: ta.has-hover ? Theme.accent-soft : transparent;
+    txt := Text {
+        text: root.text;
+        color: Theme.accent;
+        font-size: 12px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 머리줄 오른쪽 도구 단추
+component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> active;
+    callback clicked();
+    width: 32px;
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    background: ta.has-hover || root.active ? Theme.raised : transparent;
+    Text {
+        text: root.glyph;
+        color: ta.has-hover || root.active ? Theme.text : Theme.text-dim;
+        font-size: 15px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 스위치 44 × 26, 손잡이 20
+component Switch inherits Rectangle {
+    in property <bool> checked;
+    callback toggled();
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.checked ? Theme.accent-bg : Theme.off;
+    animate background { duration: 120ms; }
+    Rectangle {
+        x: root.checked ? 21px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #ffffff;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// 확장자 고르기 팝업의 체크 상자
+component Check inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled();
+    height: 28px;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            border-width: root.checked ? 0px : 1.5px;
+            border-color: Theme.line-strong;
+            background: root.checked ? Theme.accent-bg : Theme.field;
+            if root.checked: Text {
+                text: "✓";
+                color: Theme.on-accent;
+                font-size: 12px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// 세그먼트 한 칸
+component SegItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <length> item-height: 30px;
+    callback clicked();
+    height: root.item-height;
+    min-width: t.preferred-width + 28px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-sm;
+    background: root.active ? Theme.surface : transparent;
+    drop-shadow-blur: root.active ? 2px : 0px;
+    drop-shadow-offset-y: root.active ? 1px : 0px;
+    drop-shadow-color: Theme.dark ? #00000066 : #1018281f;
+    t := Text {
+        text: root.text;
+        color: root.active || ta.has-hover ? Theme.text : Theme.text-dim;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 세그먼트 바탕: raised, 안쪽 3px
+component Segment inherits Rectangle {
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-md;
+    background: Theme.raised;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        @children
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> muted;
+    height: 22px;
+    width: t.preferred-width + 16px;
+    border-radius: 11px;
+    background: root.muted ? Theme.raised : Theme.accent-soft;
+    t := Text {
+        text: root.text;
+        color: root.muted ? Theme.text-dim : Theme.accent;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Card inherits Rectangle {
+    in property <bool> highlight;
+    background: root.highlight ? Theme.accent-soft : Theme.surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: root.highlight ? Theme.accent : Theme.line;
+    drop-shadow-blur: Theme.dark ? 0px : 16px;
+    drop-shadow-offset-y: Theme.dark ? 0px : 4px;
+    drop-shadow-color: #1018280d;
+}
+
+component PathInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> mono;
+    height: 32px;
+    border-radius: Theme.radius-md;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line-strong;
+    background: Theme.field;
+    clip: true;
+    if root.text == "": Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: root.placeholder;
+        color: Theme.text-faint;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+        height: parent.height;
+    }
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: root.mono ? 12px : 13px;
+        font-family: root.mono ? Theme.mono-font : Theme.font-sans;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent-soft;
+        single-line: true;
+    }
+}
+
+component ProgressLine inherits Rectangle {
+    in property <float> value;
+    in property <bool> busy;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.raised;
+    clip: true;
+    if !root.busy: Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        border-radius: 2px;
+        background: Theme.accent-bg;
+    }
+    if root.busy: Rectangle {
+        width: parent.width * 0.3;
+        x: (Math.mod(animation-tick() / 1ms, 1500) / 1500) * (parent.width * 1.3) - self.width;
+        border-radius: 2px;
+        background: Theme.accent-bg;
+    }
+}
+
+// 옵션 카드의 한 행: 왼쪽 88px 이름, 나머지는 @children
+component OptRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> divider: true;
+    in property <length> row-height: 48px;
+    height: root.row-height;
+    if root.divider: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        Text {
+            width: 88px;
+            text: root.label;
+            color: Theme.text-dim;
+            font-size: 12px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+// 파일 목록 한 줄 (40px). 상태는 오른쪽 글자 색으로만 보인다.
+component ItemRow inherits Rectangle {
+    in property <Item> item;
+    in property <bool> folder;
+    callback remove();
+    height: 40px;
+    background: ta.has-hover ? Theme.raised : transparent;
+    ta := TouchArea { }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        spacing: 10px;
+        KindIcon {
+            y: (parent.height - self.height) / 2;
+            folder: root.folder;
+        }
+        Text {
+            text: root.item.display;
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.item.badge;
+            font-size: 12px;
+            font-weight: 500;
+            color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-xs;
+            background: x-ta.has-hover ? Theme.error-soft : transparent;
+            Text {
+                text: "✕";
+                font-size: 13px;
+                color: x-ta.has-hover ? Theme.error : Theme.text-faint;
+            }
+            x-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// 비었을 때는 끌어 놓기 영역, 항목이 있으면 목록 카드
+component FileArea inherits Rectangle {
+    in property <[Item]> items;
+    in property <string> title;
+    in property <string> count-text;
+    in property <string> drop-title;
+    in property <string> drop-hint;
+    in property <string> add-text;
+    in property <bool> folder;
+    in property <bool> highlight;
+    callback add();
+    callback remove(string);
+    callback clear();
+    min-height: 140px;
+
+    if root.items.length == 0: Rectangle {
+        border-radius: Theme.radius-card;
+        border-width: 1.5px;
+        border-color: root.highlight ? Theme.accent : Theme.line-strong;
+        background: root.highlight ? Theme.accent-soft : transparent;
+        VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    border-radius: 14px;
+                    background: Theme.accent-soft;
+                    Text {
+                        text: "+";
+                        color: Theme.accent;
+                        font-size: 26px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Text {
+                text: root.drop-title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.drop-hint;
+                color: Theme.text-dim;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 6px;
+                AccentButton {
+                    text: root.add-text;
+                    clicked => { root.add(); }
+                }
+            }
+        }
+    }
+
+    if root.items.length > 0: Card {
+        highlight: root.highlight;
+        clip: true;
+        VerticalLayout {
+            Rectangle {
+                height: 44px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Text {
+                        text: root.title;
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.count-text;
+                        color: Theme.text-dim;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    GhostButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "+ 추가";
+                        clicked => { root.add(); }
+                    }
+                    GhostButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "비우기";
+                        clicked => { root.clear(); }
+                    }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    alignment: start;
+                    for it in root.items: ItemRow {
+                        item: it;
+                        folder: root.folder;
+                        remove => { root.remove(it.path); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 옵션 카드: 저장 위치, LLM 다듬기(펼치면 엔진 설정), 폴더 일괄은 확장자·하위 폴더
+component OptionsCard inherits Card {
+    in property <bool> folder-mode;
+    // 저장 위치
+    in-out property <string> output;
+    in property <string> output-placeholder;
+    callback browse();
+    // 확장자·하위 폴더
+    in property <[string]> ext-chips;
+    in property <int> ext-more;
+    in-out property <bool> include-subfolders;
+    callback subfolders-toggled();
+    callback edit-exts();
+    // LLM
+    in-out property <bool> enabled;
+    in-out property <int> backend;   // 0 로컬(OpenAI 호환), 1 Gemini, 2 내장 엔진
+    in-out property <string> gguf;
+    in property <bool> embedded-available;
+    in property <string> gguf-found;
+    in-out property <string> url;
+    in-out property <string> model;
+    in-out property <string> gemini-model;
+    in property <bool> gemini-key-ok;
+    in property <int> dl-state;      // 0 대기, 1 확인 묻는 중, 2 받는 중
+    in property <string> dl-info;
+    in property <string> dl-text;
+    in property <float> dl-value;
+    callback dl-ask();
+    callback dl-start();
+    callback dl-cancel();
+    callback open-license();
+
+    VerticalLayout {
+        if root.folder-mode: OptRow {
+            label: "확장자";
+            divider: false;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                alignment: start;
+                for name in root.ext-chips: Chip {
+                    y: (parent.height - self.height) / 2;
+                    text: name;
+                }
+                if root.ext-more > 0: Chip {
+                    y: (parent.height - self.height) / 2;
+                    muted: true;
+                    text: "+" + root.ext-more;
+                }
+                if root.ext-chips.length == 0: Text {
+                    text: "고른 확장자 없음";
+                    color: Theme.warn;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+            LinkButton {
+                y: (parent.height - self.height) / 2;
+                text: "변경";
+                clicked => { root.edit-exts(); }
+            }
+        }
+        if root.folder-mode: OptRow {
+            label: "하위 폴더";
+            Text {
+                horizontal-stretch: 1;
+                text: "하위 폴더까지 포함";
+                color: root.include-subfolders ? Theme.text : Theme.text-faint;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            Switch {
+                y: (parent.height - self.height) / 2;
+                checked: root.include-subfolders;
+                toggled => {
+                    root.include-subfolders = !root.include-subfolders;
+                    root.subfolders-toggled();
+                }
+            }
+        }
+        OptRow {
+            label: "저장 위치";
+            divider: root.folder-mode;
+            PathInput {
+                y: (parent.height - self.height) / 2;
+                horizontal-stretch: 1;
+                mono: true;
+                text <=> root.output;
+                placeholder: root.output-placeholder;
+            }
+            LinkButton {
+                y: (parent.height - self.height) / 2;
+                text: "변경";
+                clicked => { root.browse(); }
+            }
+        }
+        OptRow {
+            label: "LLM 다듬기";
+            Text {
+                horizontal-stretch: 1;
+                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 1 ? "Gemini · " + root.gemini-model : "내장 엔진";
+                color: root.enabled ? Theme.text : Theme.text-faint;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Switch {
+                y: (parent.height - self.height) / 2;
+                checked: root.enabled;
+                toggled => { root.enabled = !root.enabled; }
+            }
+        }
+        if root.enabled: OptRow {
+            label: "엔진";
+            divider: false;
+            row-height: 40px;
+            Segment {
+                height: 32px; y: (parent.height - self.height) / 2;
+                SegItem { item-height: 26px; text: "로컬 서버"; active: root.backend == 0; clicked => { root.backend = 0; } }
+                if root.embedded-available: SegItem { item-height: 26px; text: "내장 엔진"; active: root.backend == 2; clicked => { root.backend = 2; } }
+                SegItem { item-height: 26px; text: "Gemini"; active: root.backend == 1; clicked => { root.backend = 1; } }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.enabled && root.backend == 0: OptRow {
+            label: "서버";
+            divider: false;
+            row-height: 44px;
+            Segment {
+                height: 32px; y: (parent.height - self.height) / 2;
+                SegItem {
+                    item-height: 26px;
+                    text: "Ollama";
+                    active: root.url == "http://localhost:11434/v1";
+                    clicked => {
+                        root.url = "http://localhost:11434/v1";
+                        if root.model == "google/gemma-4-e2b" { root.model = "gemma4:e2b"; }
+                    }
+                }
+                SegItem {
+                    item-height: 26px;
+                    text: "LM Studio";
+                    active: root.url == "http://localhost:1234/v1";
+                    clicked => {
+                        root.url = "http://localhost:1234/v1";
+                        if root.model == "gemma4:e2b" { root.model = "google/gemma-4-e2b"; }
+                    }
+                }
+            }
+            PathInput {
+                y: (parent.height - self.height) / 2;
+                horizontal-stretch: 2;
+                mono: true;
+                text <=> root.url;
+                placeholder: "http://localhost:11434/v1";
+            }
+            PathInput {
+                y: (parent.height - self.height) / 2;
+                horizontal-stretch: 1;
+                text <=> root.model;
+                placeholder: "모델 이름";
+            }
+        }
+        if root.enabled && root.backend == 2: OptRow {
+            label: "모델 파일";
+            divider: false;
+            row-height: 44px;
+            PathInput {
+                y: (parent.height - self.height) / 2;
+                horizontal-stretch: 1;
+                mono: true;
+                text <=> root.gguf;
+                placeholder: root.gguf-found == "" ? "GGUF 파일 경로 (찾은 모델 없음)" : "비우면 자동: " + root.gguf-found;
+            }
+            GhostButton {
+                y: (parent.height - self.height) / 2;
+                filled: true;
+                text: "모델 받기";
+                clicked => { if root.dl-state == 0 { root.dl-ask(); } }
+            }
+        }
+        if root.enabled && root.backend == 2 && root.dl-state == 1: OptRow {
+            label: "";
+            divider: false;
+            row-height: 52px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.dl-info;
+                color: Theme.text-dim;
+                font-size: 12px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            LinkButton { y: (parent.height - self.height) / 2; text: "이용 약관"; clicked => { root.open-license(); } }
+            GhostButton { y: (parent.height - self.height) / 2; text: "취소"; clicked => { root.dl-cancel(); } }
+            AccentButton { y: (parent.height - self.height) / 2; height: 30px; text: "받기"; clicked => { root.dl-start(); } }
+        }
+        if root.enabled && root.backend == 2 && root.dl-state == 2: OptRow {
+            label: "";
+            divider: false;
+            row-height: 48px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: root.dl-text;
+                    color: Theme.text-dim;
+                    font-size: 12px;
+                }
+                ProgressLine { value: root.dl-value; }
+            }
+            GhostButton { y: (parent.height - self.height) / 2; text: "취소"; clicked => { root.dl-cancel(); } }
+        }
+        if root.enabled && root.backend == 1: OptRow {
+            label: "모델";
+            divider: false;
+            row-height: 44px;
+            PathInput {
+                y: (parent.height - self.height) / 2;
+                width: 180px;
+                text <=> root.gemini-model;
+                placeholder: "gemini-2.5-flash";
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.gemini-key-ok ? "키: GEMINI_API_KEY 환경변수" : "GEMINI_API_KEY 환경변수가 없다. 설정한 뒤 다시 실행해야 한다";
+                color: root.gemini-key-ok ? Theme.text-faint : Theme.warn;
+                font-size: 12px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.enabled: Rectangle { height: 6px; }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "n2md - Nothing to Markdown";
+    icon: @image-url("../../packaging/n2md.png");
+    preferred-width: 800px;
+    preferred-height: 680px;
+    min-width: 660px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-family: Theme.font-sans;
+
+    // 0 단일 파일, 1 폴더 일괄, 2 정보
+    in-out property <int> page: 0;
+    property <int> last-page: 0;
+    in property <string> version: "v0.2.0";
+
+    in property <[Item]> single-items;
+    in property <string> single-count: "0개 항목";
+    in-out property <string> single-output;
+
+    in property <[Item]> folder-items;
+    in property <string> folder-count: "0개 항목";
+    in-out property <string> folder-output;
+    in-out property <bool> include-subfolders: false;
+    in property <[ExtItem]> exts;
+    // 옵션 행 칩: 고른 확장자 앞 10개, 나머지 개수 (Rust 가 채운다)
+    in property <[string]> ext-chips;
+    in property <int> ext-more;
+
+    in-out property <bool> llm-enabled;
+    in-out property <int> llm-backend;
+    in-out property <string> llm-url: "http://localhost:11434/v1";
+    in-out property <string> llm-model: "gemma4:e2b";
+    in-out property <string> gemini-model: "gemini-2.5-flash";
+    in property <bool> gemini-key-ok;
+    in-out property <string> llm-gguf;
+    in property <bool> embedded-available;
+    in property <string> gguf-found;
+    in property <int> dl-state;
+    in property <string> dl-info;
+    in property <string> dl-text;
+    in property <float> dl-value;
+    callback dl-ask();
+    callback dl-start();
+    callback dl-cancel();
+    callback open-license();
+
+    in property <[string]> log-lines;
+    // 모델 행 추가는 changed 를 부르지 않으므로 Rust 가 줄을 넣을 때마다 올린다
+    in property <int> log-tick;
+    // 로그 서랍 열림
+    in-out property <bool> log-open: false;
+    in property <float> progress;
+    in property <bool> converting;
+    in property <string> status-text: "준비됨";
+    // 0 기본, 1 진행, 2 성공, 3 경고, 4 오류
+    in property <int> status-kind: 0;
+    in property <string> dnd-text: "✓ 드래그 앤 드롭 지원";
+    in property <bool> dnd-ok: true;
+    in property <bool> drop-hover;
+
+    callback add-files();
+    callback browse-single-output();
+    callback add-folder();
+    callback browse-folder-output();
+    callback remove-single(string);
+    callback remove-folder(string);
+    callback clear-single();
+    callback clear-folder();
+    callback toggle-ext(int);
+    callback select-all-exts();
+    callback deselect-all-exts();
+    callback invert-exts();
+    callback subfolders-toggled();
+    callback start-single();
+    callback start-folder();
+    callback clear-log();
+
+    // 확장자 고르기 팝업을 연다 (검증용으로 Rust 에서도 부른다)
+    public function open-exts() {
+        ext-popup.show();
+    }
+
+    // 로그가 늘면 맨 아래로 (뷰 높이 계산이 끝난 다음 프레임에 맞춘다)
+    // 줄이 몰아서 들어오면 레이아웃 높이가 늦게 갱신되므로 몇 번 더 맞춘다
+    property <int> scroll-ticks;
+    changed log-tick => {
+        scroll-ticks = 4;
+        scroll-timer.running = true;
+    }
+    scroll-timer := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            scroll-ticks -= 1;
+            if scroll-ticks <= 0 {
+                self.running = false;
+            }
+            log-view.content-y = min(0px, log-view.visible-height - log-view.content-height);
+        }
+    }
+
+    VerticalLayout {
+        // ── 머리줄 56px ──
+        Rectangle {
+            height: 56px;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                HorizontalLayout {
+                    width: 160px;
+                    spacing: 10px;
+                    alignment: start;
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 28px;
+                        height: 28px;
+                        source: @image-url("../../packaging/n2md.png");
+                    }
+                    Text {
+                        text: "n2md";
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Segment {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    SegItem { text: "단일 파일"; active: root.page == 0; clicked => { root.page = 0; } }
+                    SegItem { text: "폴더 일괄"; active: root.page == 1; clicked => { root.page = 1; } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    width: 160px;
+                    spacing: 4px;
+                    alignment: end;
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        glyph: "◐";
+                        clicked => { Theme.dark = !Theme.dark; }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        glyph: "ⓘ";
+                        active: root.page == 2;
+                        clicked => {
+                            if root.page == 2 {
+                                root.page = root.last-page;
+                            } else {
+                                root.last-page = root.page;
+                                root.page = 2;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 본문 ──
+        if root.page == 0: VerticalLayout {
+            vertical-stretch: 1;
+            padding: 16px;
+            spacing: 12px;
+            FileArea {
+                vertical-stretch: 1;
+                items: root.single-items;
+                title: "파일";
+                count-text: root.single-count;
+                drop-title: "변환할 파일을 끌어 놓는다";
+                drop-hint: "HWP · HWPX · PDF · DOCX · PPTX · XLSX · EPUB · HTML · ODT · RTF · 이미지";
+                add-text: "파일 추가";
+                highlight: root.drop-hover;
+                add => { root.add-files(); }
+                remove(p) => { root.remove-single(p); }
+                clear => { root.clear-single(); }
+            }
+            OptionsCard {
+                output <=> root.single-output;
+                output-placeholder: "비우면 원본 파일 옆";
+                browse => { root.browse-single-output(); }
+                enabled <=> root.llm-enabled;
+                backend <=> root.llm-backend;
+                url <=> root.llm-url;
+                model <=> root.llm-model;
+                gemini-model <=> root.gemini-model;
+                gemini-key-ok: root.gemini-key-ok;
+                gguf <=> root.llm-gguf;
+                embedded-available: root.embedded-available;
+                gguf-found: root.gguf-found;
+                dl-state: root.dl-state;
+                dl-info: root.dl-info;
+                dl-text: root.dl-text;
+                dl-value: root.dl-value;
+                dl-ask => { root.dl-ask(); }
+                dl-start => { root.dl-start(); }
+                dl-cancel => { root.dl-cancel(); }
+                open-license => { root.open-license(); }
+            }
+        }
+        if root.page == 1: VerticalLayout {
+            vertical-stretch: 1;
+            padding: 16px;
+            spacing: 12px;
+            FileArea {
+                vertical-stretch: 1;
+                items: root.folder-items;
+                title: "폴더";
+                count-text: root.folder-count;
+                folder: true;
+                drop-title: "변환할 폴더를 끌어 놓는다";
+                drop-hint: "파일을 놓으면 그 파일이 든 폴더를 넣는다";
+                add-text: "폴더 추가";
+                highlight: root.drop-hover;
+                add => { root.add-folder(); }
+                remove(p) => { root.remove-folder(p); }
+                clear => { root.clear-folder(); }
+            }
+            OptionsCard {
+                folder-mode: true;
+                ext-chips: root.ext-chips;
+                ext-more: root.ext-more;
+                include-subfolders <=> root.include-subfolders;
+                subfolders-toggled => { root.subfolders-toggled(); }
+                edit-exts => { ext-popup.show(); }
+                output <=> root.folder-output;
+                output-placeholder: "비우면 입력 폴더 안";
+                browse => { root.browse-folder-output(); }
+                enabled <=> root.llm-enabled;
+                backend <=> root.llm-backend;
+                url <=> root.llm-url;
+                model <=> root.llm-model;
+                gemini-model <=> root.gemini-model;
+                gemini-key-ok: root.gemini-key-ok;
+                gguf <=> root.llm-gguf;
+                embedded-available: root.embedded-available;
+                gguf-found: root.gguf-found;
+                dl-state: root.dl-state;
+                dl-info: root.dl-info;
+                dl-text: root.dl-text;
+                dl-value: root.dl-value;
+                dl-ask => { root.dl-ask(); }
+                dl-start => { root.dl-start(); }
+                dl-cancel => { root.dl-cancel(); }
+                open-license => { root.open-license(); }
+            }
+        }
+
+        // 정보 (Slint Royalty-free 라이선스 2(a): AboutSlint 를 정보 화면에 표시)
+        if root.page == 2: VerticalLayout {
+            vertical-stretch: 1;
+            padding: 16px;
+            Card {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 20px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Image {
+                            width: 40px;
+                            height: 40px;
+                            source: @image-url("../../packaging/n2md.png");
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: "n2md " + root.version;
+                                font-size: 16px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: "Nothing to Markdown";
+                                font-size: 12px;
+                                color: Theme.text-dim;
+                            }
+                        }
+                    }
+                    Rectangle { height: 4px; }
+                    Text {
+                        text: "HWP·HWPX·PDF·DOCX·PPTX·XLSX·XLS·CSV·EPUB·HTML·ODT·RTF·TXT·이미지 → Markdown";
+                        color: Theme.text-dim;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "라이선스: MIT. 함께 배포하는 라이브러리의 라이선스는 THIRD_PARTY_LICENSES.html 에 있다.";
+                        color: Theme.text-dim;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "변환: rhwp, markitdown-core, unpdf (MIT) · OCR: Tesseract (설치 필요, Apache-2.0) · 내장 엔진: llama.cpp (MIT)";
+                        color: Theme.text-faint;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "다듬기 모델(받은 경우): Google Gemma 4 E2B, Apache-2.0 — Gemma 4 이용 약관 https://ai.google.dev/gemma/docs/gemma_4_license";
+                        color: Theme.text-faint;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.dnd-text;
+                        color: root.dnd-ok ? Theme.ok : Theme.warn;
+                        font-size: 12px;
+                    }
+                    Rectangle { height: 8px; }
+                    Rectangle {
+                        background: #ffffff;
+                        border-radius: Theme.radius-lg;
+                        HorizontalLayout {
+                            alignment: center;
+                            padding: 12px;
+                            AboutSlint { }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+
+        // ── 아래 동작줄 64px ──
+        Rectangle {
+            height: 64px;
+            background: Theme.surface;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    Text {
+                        text: root.status-text;
+                        color: root.status-kind == 1 ? Theme.text : root.status-kind == 2 ? Theme.ok : root.status-kind == 3 ? Theme.warn : root.status-kind == 4 ? Theme.error : Theme.text-dim;
+                        font-size: 12px;
+                        font-weight: root.status-kind == 0 ? 400 : 500;
+                        overflow: elide;
+                    }
+                    if root.converting || root.progress > 0: ProgressLine {
+                        value: root.progress;
+                        busy: root.converting && root.progress <= 0;
+                    }
+                }
+                if !root.dnd-ok && root.page != 2: Text {
+                    text: root.dnd-text;
+                    color: Theme.warn;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                GhostButton {
+                    y: (parent.height - self.height) / 2;
+                    text: root.log-open ? "로그 ▾" : "로그 ▴";
+                    filled: root.log-open;
+                    clicked => { root.log-open = !root.log-open; }
+                }
+                if root.page == 0: AccentButton {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    min-width: 120px;
+                    text: root.converting ? "변환 중…" : "변환 시작";
+                    font-size: 14px;
+                    font-weight: 700;
+                    enabled: !root.converting && root.single-items.length > 0;
+                    clicked => { root.start-single(); }
+                }
+                if root.page == 1: AccentButton {
+                    y: (parent.height - self.height) / 2;
+                    height: 40px;
+                    min-width: 120px;
+                    text: root.converting ? "변환 중…" : "일괄 변환 시작";
+                    font-size: 14px;
+                    font-weight: 700;
+                    enabled: !root.converting && root.folder-items.length > 0;
+                    clicked => { root.start-folder(); }
+                }
+            }
+        }
+
+        // ── 로그 서랍 (닫혀도 ScrollView 는 남겨 두어야 자동 스크롤 타이머가 참조할 수 있다) ──
+        Rectangle {
+            height: root.log-open ? 180px : 0px;
+            clip: true;
+            background: Theme.field;
+            animate height { duration: 160ms; easing: ease-out; }
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            log-view := ScrollView {
+                x: 16px;
+                y: 10px;
+                width: parent.width - 32px - 72px;
+                height: 160px;
+                content-height: log-col.preferred-height;
+                content-width: max(self.visible-width, log-col.preferred-width);
+                log-col := VerticalLayout {
+                    alignment: start;
+                    for line in root.log-lines: Text {
+                        text: line;
+                        color: Theme.text-dim;
+                        font-family: Theme.mono-font;
+                        font-size: 12px;
+                    }
+                }
+            }
+            GhostButton {
+                x: parent.width - 76px;
+                y: 10px;
+                width: 64px;
+                text: "지우기";
+                clicked => { root.clear-log(); }
+            }
+        }
+    }
+
+    // ── 확장자 고르기 팝업 ──
+    ext-popup := PopupWindow {
+        x: (root.width - 440px) / 2;
+        y: 96px;
+        width: 440px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.surface;
+            border-radius: Theme.radius-lg;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            drop-shadow-blur: 36px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000066;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: "변환할 확장자";
+                        color: Theme.text;
+                        font-size: 13px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    GhostButton { text: "전체 선택"; clicked => { root.select-all-exts(); } }
+                    GhostButton { text: "전체 해제"; clicked => { root.deselect-all-exts(); } }
+                    GhostButton { text: "선택 반전"; clicked => { root.invert-exts(); } }
+                }
+                Rectangle {
+                    property <int> cols: 4;
+                    height: Math.ceil(root.exts.length / cols) * 30px;
+                    for e[i] in root.exts: Check {
+                        x: Math.mod(i, parent.cols) * (parent.width / parent.cols);
+                        y: Math.floor(i / parent.cols) * 30px;
+                        width: parent.width / parent.cols;
+                        text: e.name;
+                        checked: e.checked;
+                        toggled => { root.toggle-ext(i); }
+                    }
+                }
+            }
+        }
+    }
+}

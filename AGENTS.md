@@ -1,105 +1,37 @@
 # AGENTS.md — n2md
 
-n2md 프로젝트에서 Claude Code가 수행할 수 있는 전문 에이전트 역할을 정의한다.
+n2md 작업을 나눠 맡길 때의 역할. 공통 규칙은 `CLAUDE.md`, 구조는 `docs/architecture.md` 를 따른다. 주 개발 대상은 `rust/` 다.
 
----
+## converter-dev — 변환기
 
-## converter-dev — 컨버터 개발 에이전트
+- 범위: `rust/n2md-core/src/convert/`, `lib.rs` 의 `get_converter`·`SUPPORTED_EXTENSIONS`, `n2md-core/tests/samples.rs`.
+- 흐름: 기존 변환기 패턴 확인 → `Converter` 구현 → 확장자 연결 → 통합 테스트 추가 → `examples/compare.rs` 로 Python 판과 비교해 `rust/COMPARE.md` 에 기록.
+- 조건: 허용적 라이선스 크레이트만. 외부 프로그램(한컴오피스 등) 없이 동작.
 
-새로운 문서 포맷 컨버터를 추가하거나 기존 컨버터를 개선한다.
+## llm-dev — 다듬기·내장 엔진
 
-### 역할
-- `converters/base.py`의 `BaseConverter`를 상속하는 새 컨버터 클래스 작성
-- `converters/__init__.py`에 등록
-- `main.py`의 `get_converter()`에 확장자 매핑 추가
-- `gui.py`의 `SUPPORTED_EXTENSIONS` 목록 업데이트
+- 범위: `convert/llm.rs`, `convert/embedded.rs`.
+- 조건: 서식만 고치고 낱말을 바꾸지 않는다. 표·그림은 보내지 않는다. 결과 검사를 약하게 하지 않는다.
+- 검증: `N2MD_LLM_STATS=1` 로 받아들인 조각 수, 낱말 손실 0, 바뀐 줄 수, 메모리. 모델을 바꾸면 COMPARE.md 의 저사양 비교를 다시 잰다.
 
-### 작업 흐름
-1. 기존 컨버터 코드를 참고하여 패턴 파악
-2. `convert(file_path: Path) -> str` 메서드 구현
-3. `sample_files/`에 테스트 파일 추가
-4. `tests/test_converters.py`에 단위 테스트 작성
-5. `requirements.txt`에 새 의존성 추가
+## gui-dev — GUI
 
-### 파일 범위
-- `converters/*.py`
-- `main.py` (get_converter 함수)
-- `gui.py` (SUPPORTED_EXTENSIONS)
-- `converters/__init__.py`
-- `requirements.txt`
-- `tests/test_converters.py`
+- 범위: `rust/n2md-gui/ui/app.slint`, `src/main.rs`.
+- 조건: 작업 스레드는 `Poster`/`Msg` 로만 화면을 고친다. 설정 파일에 비밀값을 넣지 않는다. 다크·라이트 두 테마에서 확인한다.
+- 검증: `N2MD_PAGE`, `N2MD_AUTOSTART`, `XDG_CONFIG_HOME` 으로 상태를 만들어 스크린샷(`docs/testing.md`).
 
----
+## build-engineer — 빌드·패키징·릴리스
 
-## gui-dev — GUI 개발 에이전트
+- 범위: `rust/Cargo.toml` 프로필·기능, `rust/packaging/`, `.github/workflows/rust-release.yml`, `THIRD_PARTY_LICENSES.html`.
+- 배포판은 `embedded-llm-vulkan` 하나다. Vulkan 빌드 준비와 로더 처리 방침은 `docs/building.md`.
+- 릴리스는 태그 `rust-v*`. 태그를 올리기 전에 버전, metainfo, CHANGELOG, 라이선스 목록을 맞춘다.
 
-customtkinter 기반 GUI를 개선하고 새 기능을 추가한다.
+## test-engineer — 테스트
 
-### 역할
-- UI 레이아웃 및 위젯 수정
-- 드래그 앤 드롭 기능 개선
-- 테마/스타일링 조정
-- 사용자 경험 개선
+- `cargo test`, `cargo clippy --all-targets`(세 기능 조합), `cargo fmt --check`.
+- 네트워크·모델이 필요한 검증(모델 받기, 다듬기)은 `XDG_DATA_HOME`·`HOME` 을 임시 폴더로 옮겨 실제 사용자 파일을 건드리지 않는다.
 
-### 파일 범위
-- `gui.py`
-- `run_gui.bat`, `run_gui.sh`
+## ocr-specialist — OCR
 
----
-
-## test-engineer — 테스트 엔지니어 에이전트
-
-테스트 커버리지를 확장하고 테스트 품질을 개선한다.
-
-### 역할
-- 새 컨버터에 대한 테스트 작성
-- 엣지 케이스 테스트 추가
-- 테스트 샘플 파일 생성 (`generate_samples.py`)
-- CI/CD 테스트 파이프라인 구성
-
-### 작업 흐름
-1. `python -m pytest tests/ -v`로 기존 테스트 확인
-2. 누락된 테스트 케이스 식별
-3. `tests/` 디렉토리에 테스트 추가
-4. 커버리지 리포트 확인: `python -m pytest tests/ --cov=. --cov-report=html`
-
-### 파일 범위
-- `tests/*.py`
-- `sample_files/`
-- `pytest.ini`
-
----
-
-## build-engineer — 빌드/배포 에이전트
-
-PyInstaller 빌드 및 배포 프로세스를 관리한다.
-
-### 역할
-- `build.py` 스크립트 유지보수
-- PyInstaller 설정 최적화
-- 크로스플랫폼 빌드 지원
-- 의존성 관리
-
-### 파일 범위
-- `build.py`
-- `build.bat`
-- `n2md.spec`
-- `requirements.txt`
-- `run.py`
-
----
-
-## ocr-specialist — OCR 전문 에이전트
-
-Tesseract OCR 관련 기능을 개선한다.
-
-### 역할
-- OCR 정확도 향상
-- 언어팩 자동 감지 로직 개선
-- 스캔 PDF 감지 알고리즘 튜닝
-- 이미지 전처리 파이프라인 추가
-
-### 파일 범위
-- `converters/pdf.py` (OCR fallback 로직)
-- `converters/image.py` (이미지 OCR)
-- `tests/test_converters.py`
+- 범위: `convert/ocr.rs`, `convert/pdf.rs` 의 OCR 대체 경로.
+- tesseract 실행 파일을 부른다. 설치되지 않았을 때 결과에 안내를 쓰는 동작을 유지한다. Windows 기본 설치 경로 자동 탐색, `N2MD_TESSERACT`.
