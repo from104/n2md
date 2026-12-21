@@ -105,6 +105,13 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 - 그래서 빌드 기계의 로더를 `usr/lib/vulkan-fallback/` 에 넣고 `AppRun` 은 `ldconfig -p` 의 x86-64 항목이 없거나 빈 파일일 때만 그 폴더를 `LD_LIBRARY_PATH` 에 더한다.
 - 확인: `unshare -rm` 이름공간에서 시스템 로더를 `/dev/null` 로 가린 채 `AppRun` 으로 변환과 내장 엔진 다듬기가 성공했다.
 
+#### X11 보조 라이브러리 예비본
+
+- winit 은 X11 라이브러리를 실행 중에 dlopen 한다. 창 관리자만 깐 시스템이나 컨테이너에는 `libxkbcommon-x11.so.0`, `libxcb-xkb.so.1`, `libXcursor.so.1`, `libXfixes.so.3`, `libxkbcommon.so.0` 이 빠져 있기 쉽고, 하나라도 없으면 GUI 가 패닉으로 끝난다(0.2.0 Docker 시험에서 확인).
+- 빌드 기계의 다섯 파일을 `usr/lib/x11-fallback/` 에 넣는다. Debian 계열이면 저작권 파일도 `usr/share/doc/n2md/x11-fallback/` 에 함께 넣는다. 모두 MIT/X11 라이선스다.
+- `LD_LIBRARY_PATH` 는 시스템 경로보다 먼저 찾힌다. 그래서 폴더를 통째로 더하지 않고, `AppRun` 이 `ldconfig -p` 에 없는 것만 `$XDG_RUNTIME_DIR/n2md-x11-fallback-<uid>/` 에 링크해 그 폴더를 더한다. 시스템에 있는 판은 그대로 쓴다.
+- GL·EGL 은 드라이버와 짝이 맞아야 하므로 넣지 않는다. GL 을 못 쓰면 Slint 가 소프트웨어 렌더러로 그린다.
+
 ### Windows
 
 - CI 의 MSVC 빌드가 정식 경로다. llama-cpp-sys-2 의 Windows 분기는 `VULKAN_SDK/Lib/vulkan-1.lib` 를 링크하므로 Vulkan SDK 가 필요하다.

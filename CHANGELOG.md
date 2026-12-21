@@ -2,6 +2,13 @@
 
 주요 변경 사항 기록. 형식은 Keep a Changelog, 버전은 Semantic Versioning 을 따른다.
 
+## [미출시]
+
+### 수정
+
+- CLI `--output` 의 폴더가 없으면 다듬기를 끝낸 뒤 저장에서 실패하던 문제 해결(폴더를 만든다)
+- AppImage GUI 가 `libxkbcommon-x11` 등 X11 보조 라이브러리가 없는 시스템(창 관리자만 깐 시스템, 컨테이너)에서 시작하지 못하던 문제 해결. libxkbcommon, libxkbcommon-x11, libxcb-xkb, libXcursor, libXfixes 예비본을 넣고 AppRun 이 시스템에 없는 것만 잇는다
+
 ## [0.2.0] 2026-12-21
 
 Rust+Slint 로 다시 만든 첫 배포판. 코드는 `rust/` 에 있고 0.1.0 의 Python 판은 레거시로 남긴다.

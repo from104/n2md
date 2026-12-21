@@ -34,7 +34,7 @@ HWP·HWPX·PDF·Office·전자책·웹 문서와 이미지를 Markdown 으로 �
 
 | 용도 | 최소 | 비고 |
 |---|---|---|
-| 변환만 | x86_64 Linux(CI 빌드는 glibc 2.35 이상) 또는 Windows 10 이상 | Linux 는 X11 또는 Xwayland 필요 |
+| 변환만 | x86_64 Linux(CI 빌드는 glibc 2.35 이상) 또는 Windows 10 이상 | Linux GUI 는 X11 또는 Xwayland 가 필요하다. 최소 설치에 빠지기 쉬운 X11 보조 라이브러리(libxkbcommon-x11, libXcursor 등)는 AppImage 에 예비본이 있다 |
 | 내장 엔진 다듬기 | RAM 4GB, 4코어, 디스크 2.6GB(모델) | 모델이 메모리를 2.7~3.1GB 쓴다. 4스레드 CPU 로 시험 문서 8개(17조각) 67초 |
 | GPU 가속 (선택) | Vulkan 1.2 이상을 지원하는 GPU 와 드라이버 | 같은 문서 8개 22~24초(RTX 5060 Ti) |
 

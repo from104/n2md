@@ -121,6 +121,10 @@ fn run(input: String, output: Option<PathBuf>, model: Option<String>) -> Result<
         (conv.convert(&input, &opts), out)
     };
     let markdown = markdown.map_err(|e| format!("변환 실패: {e}"))?;
+    // 출력 폴더가 없으면 만든다. 없을 때 실패하면 다듬기에 쓴 시간이 버려진다
+    if let Some(dir) = output.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| format!("저장 실패: {e}"))?;
+    }
     std::fs::write(&output, markdown).map_err(|e| format!("저장 실패: {e}"))?;
     Ok(format!("완료: '{input}' -> '{}'", output.display()))
 }

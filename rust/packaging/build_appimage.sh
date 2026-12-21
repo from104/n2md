@@ -49,6 +49,20 @@ if ldd "$BIN/n2md" | grep -q 'libvulkan.so.1'; then
     VK="$(ldd "$BIN/n2md" | awk '/libvulkan.so.1/{print $3}')"
     install -Dm644 "$(readlink -f "$VK")" "$APPDIR/usr/lib/vulkan-fallback/libvulkan.so.1"
 fi
+# X11 보조 라이브러리 예비본: winit 이 dlopen 하는 것 중 최소 설치(창 관리자만 깐 시스템, 컨테이너)에
+# 빠지기 쉬운 것들이다. 없으면 GUI 가 시작하지 못한다. AppRun 이 시스템에 없는 것만 잇는다. 모두 MIT/X11 라이선스.
+X11_FALLBACK="libxkbcommon.so.0 libxkbcommon-x11.so.0 libxcb-xkb.so.1 libXcursor.so.1 libXfixes.so.3"
+for n in $X11_FALLBACK; do
+    p="$(/sbin/ldconfig -p | awk -v n="$n" '$1 == n && /x86-64/ { print $NF; exit }')"
+    if [ -z "$p" ]; then
+        echo "빌드 기계에 $n 이 없다 (Debian·Ubuntu: libxkbcommon-x11-0 libxcursor1)" >&2
+        exit 1
+    fi
+    install -Dm644 "$(readlink -f "$p")" "$APPDIR/usr/lib/x11-fallback/$n"
+    if command -v dpkg >/dev/null && pkg="$(dpkg -S "$(readlink -f "$p")" 2>/dev/null | cut -d: -f1 | head -1)" && [ -f "/usr/share/doc/$pkg/copyright" ]; then
+        install -Dm644 "/usr/share/doc/$pkg/copyright" "$APPDIR/usr/share/doc/n2md/x11-fallback/$pkg.copyright"
+    fi
+done
 for f in "$RUST_DIR/THIRD_PARTY_LICENSES.html" "$HERE/LICENSE-Slint-Royalty-free-2.0.md" "$RUST_DIR/../LICENSE"; do
     [ -f "$f" ] && install -m644 "$f" "$APPDIR/usr/share/doc/n2md/"
 done
@@ -61,6 +75,22 @@ HERE="$(dirname "$(readlink -f "$0")")"
 VK_SYS="$(/sbin/ldconfig -p 2>/dev/null | awk '/libvulkan\.so\.1 \(libc6,x86-64\)/{print $NF; exit}')"
 if [ -d "$HERE/usr/lib/vulkan-fallback" ] && { [ -z "$VK_SYS" ] || [ ! -s "$VK_SYS" ]; }; then
     export LD_LIBRARY_PATH="$HERE/usr/lib/vulkan-fallback${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+# GUI 가 dlopen 하는 X11 보조 라이브러리 중 시스템에 없는 것만 예비본으로 잇는다.
+# LD_LIBRARY_PATH 는 시스템 경로보다 먼저 찾으므로 폴더째 넣지 않고, 빠진 것만 링크한 폴더를 만든다.
+FB="$HERE/usr/lib/x11-fallback"
+if [ -d "$FB" ]; then
+    LIBS="$(/sbin/ldconfig -p 2>/dev/null)"
+    D="${XDG_RUNTIME_DIR:-/tmp}/n2md-x11-fallback-$(id -u)"
+    mkdir -p "$D" 2>/dev/null && rm -f "$D"/lib* 2>/dev/null
+    MISS=""
+    for f in "$FB"/lib*; do
+        n="${f##*/}"
+        if ! printf '%s\n' "$LIBS" | awk -v n="$n" '$1 == n && /x86-64/ { found = 1 } END { exit !found }'; then
+            ln -sf "$f" "$D/$n" && MISS=1
+        fi
+    done
+    [ -n "$MISS" ] && export LD_LIBRARY_PATH="$D${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 case "${1:-}" in
     convert|model-download|help|--help|-h|--version|-V) exec "$HERE/usr/bin/n2md" "$@" ;;
