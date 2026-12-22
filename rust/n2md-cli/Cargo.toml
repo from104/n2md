@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [features]
 embedded-llm = ["n2md-core/embedded-llm"]
-embedded-llm-vulkan = ["n2md-core/embedded-llm-vulkan"]
+embedded-llm-vulkan = ["embedded-llm", "n2md-core/embedded-llm-vulkan"]
 
 [dependencies]
 n2md-core.workspace = true
