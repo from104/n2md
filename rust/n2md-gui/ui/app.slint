@@ -145,6 +145,7 @@ component GhostButton inherits Rectangle {
 // 글자 링크 ("변경", "설정")
 component LinkButton inherits Rectangle {
     in property <string> text;
+    in property <bool> enabled: true;
     callback clicked();
     height: 28px;
     min-width: txt.preferred-width + 12px;
@@ -153,13 +154,14 @@ component LinkButton inherits Rectangle {
     background: ta.has-hover ? Theme.accent-soft : transparent;
     txt := Text {
         text: root.text;
-        color: Theme.accent;
+        color: root.enabled ? Theme.accent : Theme.text-faint;
         font-size: 12px;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
     ta := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -404,7 +406,9 @@ component OptRow inherits Rectangle {
 component ItemRow inherits Rectangle {
     in property <Item> item;
     in property <bool> folder;
+    in property <bool> busy;
     callback remove();
+    callback redo();
     height: 40px;
     background: ta.has-hover ? Theme.raised : transparent;
     ta := TouchArea { }
@@ -436,6 +440,12 @@ component ItemRow inherits Rectangle {
             color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
             vertical-alignment: center;
         }
+        if root.item.status != 0: LinkButton {
+            y: (parent.height - self.height) / 2;
+            text: "다시 변환";
+            enabled: !root.busy;
+            clicked => { root.redo(); }
+        }
         Rectangle {
             width: 28px;
             height: 28px;
@@ -465,7 +475,11 @@ component FileArea inherits Rectangle {
     in property <string> add-text;
     in property <bool> folder;
     in property <bool> highlight;
+    in property <int> ran;              // 변환을 마친 항목 수
+    in property <bool> busy;
     callback add();
+    callback redo(string);
+    callback redo-all();
     callback remove(string);
     callback clear();
     min-height: 140px;
@@ -547,6 +561,12 @@ component FileArea inherits Rectangle {
                         vertical-alignment: center;
                     }
                     Rectangle { horizontal-stretch: 1; }
+                    // 대기 항목이 없으면 아래 큰 단추가 같은 일을 한다
+                    if root.ran > 0 && root.ran < root.items.length && !root.busy: GhostButton {
+                        y: (parent.height - self.height) / 2;
+                        text: "모두 다시 변환";
+                        clicked => { root.redo-all(); }
+                    }
                     GhostButton {
                         y: (parent.height - self.height) / 2;
                         text: "+ 추가";
@@ -567,6 +587,8 @@ component FileArea inherits Rectangle {
                     for it in root.items: ItemRow {
                         item: it;
                         folder: root.folder;
+                        busy: root.busy;
+                        redo => { root.redo(it.path); }
                         remove => { root.remove(it.path); }
                     }
                 }
@@ -851,10 +873,12 @@ export component AppWindow inherits Window {
 
     in property <[Item]> single-items;
     in property <string> single-count: "0개 항목";
+    in property <int> single-ran;
     in-out property <string> single-output;
 
     in property <[Item]> folder-items;
     in property <string> folder-count: "0개 항목";
+    in property <int> folder-ran;
     in-out property <string> folder-output;
     in-out property <bool> include-subfolders: false;
     in property <[ExtItem]> exts;
@@ -911,6 +935,8 @@ export component AppWindow inherits Window {
     callback subfolders-toggled();
     callback start-single();
     callback start-folder();
+    callback redo-all();
+    callback redo-one(string);
     callback clear-log();
 
     // 확장자 고르기 팝업을 연다 (검증용으로 Rust 에서도 부른다)
@@ -1011,6 +1037,10 @@ export component AppWindow inherits Window {
                 items: root.single-items;
                 title: "파일";
                 count-text: root.single-count;
+                ran: root.single-ran;
+                busy: root.converting;
+                redo(p) => { root.redo-one(p); }
+                redo-all => { root.redo-all(); }
                 drop-title: "변환할 파일을 끌어 놓는다";
                 drop-hint: "HWP · HWPX · PDF · DOCX · PPTX · XLSX · EPUB · HTML · ODT · RTF · 이미지";
                 add-text: "파일 추가";
@@ -1053,6 +1083,10 @@ export component AppWindow inherits Window {
                 items: root.folder-items;
                 title: "폴더";
                 count-text: root.folder-count;
+                ran: root.folder-ran;
+                busy: root.converting;
+                redo(p) => { root.redo-one(p); }
+                redo-all => { root.redo-all(); }
                 folder: true;
                 drop-title: "변환할 폴더를 끌어 놓는다";
                 drop-hint: "파일을 놓으면 그 파일이 든 폴더를 넣는다";
@@ -1215,7 +1249,7 @@ export component AppWindow inherits Window {
                     y: (parent.height - self.height) / 2;
                     height: 40px;
                     min-width: 120px;
-                    text: root.converting ? "변환 중…" : "변환 시작";
+                    text: root.converting ? "변환 중…" : root.single-ran > 0 && root.single-ran == root.single-items.length ? "다시 변환" : "변환 시작";
                     font-size: 14px;
                     font-weight: 700;
                     enabled: !root.converting && root.single-items.length > 0;
@@ -1225,7 +1259,7 @@ export component AppWindow inherits Window {
                     y: (parent.height - self.height) / 2;
                     height: 40px;
                     min-width: 120px;
-                    text: root.converting ? "변환 중…" : "일괄 변환 시작";
+                    text: root.converting ? "변환 중…" : root.folder-ran > 0 && root.folder-ran == root.folder-items.length ? "다시 변환" : "일괄 변환 시작";
                     font-size: 14px;
                     font-weight: 700;
                     enabled: !root.converting && root.folder-items.length > 0;
