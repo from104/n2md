@@ -594,10 +594,18 @@ component OptionsCard inherits Card {
     in-out property <string> gguf;
     in property <bool> embedded-available;
     in property <string> gguf-found;
+    property <bool> no-gguf: root.gguf == "" && root.gguf-found == "";
     in-out property <string> url;
     in-out property <string> model;
     in-out property <string> gemini-model;
     in property <bool> gemini-key-ok;
+    in-out property <string> notice; // 다듬기를 쓸 수 없는 까닭 (비면 없음)
+    callback start-raw();            // 다듬지 않고 변환
+    // 엔진 설정을 바꾸면 이전 확인 결과는 버린다
+    changed enabled => { root.notice = ""; }
+    changed backend => { root.notice = ""; }
+    changed gguf => { root.notice = ""; }
+    changed url => { root.notice = ""; }
     in property <int> dl-state;      // 0 대기, 1 확인 묻는 중, 2 받는 중
     in property <string> dl-info;
     in property <string> dl-text;
@@ -675,8 +683,8 @@ component OptionsCard inherits Card {
             label: "LLM 다듬기";
             Text {
                 horizontal-stretch: 1;
-                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 1 ? "Gemini · " + root.gemini-model : "내장 엔진";
-                color: root.enabled ? Theme.text : Theme.text-faint;
+                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 1 ? "Gemini · " + root.gemini-model : root.no-gguf ? "내장 엔진 · 모델 없음, 받아야 쓸 수 있다" : "내장 엔진";
+                color: !root.enabled ? Theme.text-faint : root.backend == 2 && root.no-gguf ? Theme.warn : Theme.text;
                 font-size: 13px;
                 vertical-alignment: center;
                 overflow: elide;
@@ -693,8 +701,8 @@ component OptionsCard inherits Card {
             row-height: 40px;
             Segment {
                 height: 32px; y: (parent.height - self.height) / 2;
-                SegItem { item-height: 26px; text: "로컬 서버"; active: root.backend == 0; clicked => { root.backend = 0; } }
                 if root.embedded-available: SegItem { item-height: 26px; text: "내장 엔진"; active: root.backend == 2; clicked => { root.backend = 2; } }
+                SegItem { item-height: 26px; text: "로컬 서버"; active: root.backend == 0; clicked => { root.backend = 0; } }
                 SegItem { item-height: 26px; text: "Gemini"; active: root.backend == 1; clicked => { root.backend = 1; } }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -759,7 +767,7 @@ component OptionsCard inherits Card {
         if root.enabled && root.backend == 2 && root.dl-state == 1: OptRow {
             label: "";
             divider: false;
-            row-height: 52px;
+            row-height: 76px;
             Text {
                 horizontal-stretch: 1;
                 text: root.dl-info;
@@ -808,6 +816,20 @@ component OptionsCard inherits Card {
                 wrap: word-wrap;
             }
         }
+        if root.enabled && root.notice != "" && root.dl-state == 0: OptRow {
+            label: "";
+            divider: false;
+            row-height: 52px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.notice;
+                color: Theme.warn;
+                font-size: 12px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            GhostButton { y: (parent.height - self.height) / 2; text: "다듬지 않고 변환"; clicked => { root.start-raw(); } }
+        }
         if root.enabled: Rectangle { height: 6px; }
     }
 }
@@ -841,7 +863,9 @@ export component AppWindow inherits Window {
     in property <int> ext-more;
 
     in-out property <bool> llm-enabled;
-    in-out property <int> llm-backend;
+    in-out property <int> llm-backend: 2;
+    in-out property <string> llm-notice;
+    callback start-raw();
     in-out property <string> llm-url: "http://localhost:11434/v1";
     in-out property <string> llm-model: "gemma4:e2b";
     in-out property <string> gemini-model: "gemini-2.5-flash";
@@ -1008,6 +1032,8 @@ export component AppWindow inherits Window {
                 gguf <=> root.llm-gguf;
                 embedded-available: root.embedded-available;
                 gguf-found: root.gguf-found;
+                notice <=> root.llm-notice;
+                start-raw => { root.start-raw(); }
                 dl-state: root.dl-state;
                 dl-info: root.dl-info;
                 dl-text: root.dl-text;
@@ -1055,6 +1081,8 @@ export component AppWindow inherits Window {
                 gguf <=> root.llm-gguf;
                 embedded-available: root.embedded-available;
                 gguf-found: root.gguf-found;
+                notice <=> root.llm-notice;
+                start-raw => { root.start-raw(); }
                 dl-state: root.dl-state;
                 dl-info: root.dl-info;
                 dl-text: root.dl-text;
