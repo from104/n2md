@@ -91,6 +91,41 @@ component KindIcon inherits Rectangle {
     }
 }
 
+// 기호 아이콘. 글꼴에 기호가 없으면 Windows 에서 빈 상자로 나오므로 글자 대신 선으로 그린다.
+// kind: close, check, warn, up, down, theme, info
+component SymbolIcon inherits Rectangle {
+    in property <string> kind;
+    in property <color> tint: Theme.text-dim;
+    in property <length> stroke: 1.5px;
+    width: 14px;
+    height: 14px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.tint;
+        stroke-width: root.stroke;
+        commands: root.kind == "close" ? "M 3.5 3.5 L 12.5 12.5 M 12.5 3.5 L 3.5 12.5"
+            : root.kind == "check" ? "M 2.5 8.5 L 6.5 12.5 L 13.5 4"
+            : root.kind == "warn" ? "M 8 2 L 15 14 L 1 14 Z M 8 6.5 L 8 10 M 8 11.2 L 8 12.4"
+            : root.kind == "up" ? "M 3.5 10.5 L 8 6 L 12.5 10.5"
+            : root.kind == "down" ? "M 3.5 6 L 8 10.5 L 12.5 6"
+            : root.kind == "theme" ? "M 8 1.5 A 6.5 6.5 0 0 1 8 14.5 A 6.5 6.5 0 0 1 8 1.5 Z"
+            : root.kind == "info" ? "M 8 1.5 A 6.5 6.5 0 0 1 8 14.5 A 6.5 6.5 0 0 1 8 1.5 Z M 8 7.2 L 8 11.5 M 8 4.4 L 8 5.8"
+            : "";
+    }
+    // 테마 아이콘의 채운 왼쪽 반원
+    if root.kind == "theme": Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.tint;
+        commands: "M 8 1.5 A 6.5 6.5 0 0 0 8 14.5 Z";
+    }
+}
+
 // 주 버튼 (accent-bg 바탕)
 component AccentButton inherits Rectangle {
     in property <string> text;
@@ -122,13 +157,26 @@ component AccentButton inherits Rectangle {
 component GhostButton inherits Rectangle {
     in property <string> text;
     in property <bool> filled;
+    // 글 오른쪽에 붙일 SymbolIcon 종류 (빈 값이면 없음)
+    in property <string> icon;
+    property <length> icon-space: root.icon == "" ? 0px : 16px;
     callback clicked();
     height: 30px;
-    min-width: txt.preferred-width + 24px;
+    min-width: txt.preferred-width + 24px + root.icon-space;
     horizontal-stretch: 0;
     border-radius: Theme.radius-sm;
     background: ta.has-hover || root.filled ? Theme.raised : transparent;
+    if root.icon != "": SymbolIcon {
+        x: (root.width + txt.preferred-width - root.icon-space) / 2 + 4px;
+        y: (root.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        kind: root.icon;
+        tint: txt.color;
+    }
     txt := Text {
+        x: 0px;
+        width: root.width - root.icon-space;
         text: root.text;
         color: ta.has-hover ? Theme.text : Theme.text-dim;
         font-size: 13px;
@@ -167,19 +215,17 @@ component LinkButton inherits Rectangle {
 
 // 머리줄 오른쪽 도구 단추
 component IconButton inherits Rectangle {
-    in property <string> glyph;
+    // SymbolIcon 종류
+    in property <string> icon;
     in property <bool> active;
     callback clicked();
     width: 32px;
     height: 32px;
     border-radius: Theme.radius-sm;
     background: ta.has-hover || root.active ? Theme.raised : transparent;
-    Text {
-        text: root.glyph;
-        color: ta.has-hover || root.active ? Theme.text : Theme.text-dim;
-        font-size: 15px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    SymbolIcon {
+        kind: root.icon;
+        tint: ta.has-hover || root.active ? Theme.text : Theme.text-dim;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -228,13 +274,12 @@ component Check inherits Rectangle {
             border-width: root.checked ? 0px : 1.5px;
             border-color: Theme.line-strong;
             background: root.checked ? Theme.accent-bg : Theme.field;
-            if root.checked: Text {
-                text: "✓";
-                color: Theme.on-accent;
-                font-size: 12px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            if root.checked: SymbolIcon {
+                width: 12px;
+                height: 12px;
+                kind: "check";
+                tint: Theme.on-accent;
+                stroke: 2px;
             }
         }
         Text {
@@ -429,12 +474,24 @@ component ItemRow inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        Text {
-            text: root.item.badge;
-            font-size: 12px;
-            font-weight: 500;
-            color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
-            vertical-alignment: center;
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            spacing: 5px;
+            if root.item.status != 0: SymbolIcon {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                kind: root.item.status == 1 ? "check" : root.item.status == 2 ? "close" : "warn";
+                tint: badge-text.color;
+            }
+            badge-text := Text {
+                text: root.item.badge;
+                font-size: 12px;
+                font-weight: 500;
+                color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
             width: 28px;
@@ -442,10 +499,11 @@ component ItemRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: Theme.radius-xs;
             background: x-ta.has-hover ? Theme.error-soft : transparent;
-            Text {
-                text: "✕";
-                font-size: 13px;
-                color: x-ta.has-hover ? Theme.error : Theme.text-faint;
+            SymbolIcon {
+                width: 12px;
+                height: 12px;
+                kind: "close";
+                tint: x-ta.has-hover ? Theme.error : Theme.text-faint;
             }
             x-ta := TouchArea {
                 mouse-cursor: pointer;
@@ -892,7 +950,7 @@ export component AppWindow inherits Window {
     in property <string> status-text: "준비됨";
     // 0 기본, 1 진행, 2 성공, 3 경고, 4 오류
     in property <int> status-kind: 0;
-    in property <string> dnd-text: "✓ 드래그 앤 드롭 지원";
+    in property <string> dnd-text: "드래그 앤 드롭 지원";
     in property <bool> dnd-ok: true;
     in property <bool> drop-hover;
 
@@ -981,12 +1039,12 @@ export component AppWindow inherits Window {
                     alignment: end;
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        glyph: "◐";
+                        icon: "theme";
                         clicked => { Theme.dark = !Theme.dark; }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        glyph: "ⓘ";
+                        icon: "info";
                         active: root.page == 2;
                         clicked => {
                             if root.page == 2 {
@@ -1207,7 +1265,8 @@ export component AppWindow inherits Window {
                 }
                 GhostButton {
                     y: (parent.height - self.height) / 2;
-                    text: root.log-open ? "로그 ▾" : "로그 ▴";
+                    text: "로그";
+                    icon: root.log-open ? "down" : "up";
                     filled: root.log-open;
                     clicked => { root.log-open = !root.log-open; }
                 }

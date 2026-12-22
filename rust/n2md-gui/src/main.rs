@@ -357,7 +357,11 @@ fn apply(ui: &AppWindow, m: Msg) {
         Msg::FileDone(p, name) => {
             update_row(&s.single, &p, |r| {
                 r.status = ROW_DONE;
-                r.badge = format!("✓ {}", if name.is_empty() { "완료" } else { &name }).into();
+                r.badge = if name.is_empty() {
+                    "완료".into()
+                } else {
+                    name.into()
+                };
             });
             refresh_counts(ui);
         }
@@ -368,16 +372,16 @@ fn apply(ui: &AppWindow, m: Msg) {
                 err.clone()
             };
             r.status = ROW_ERROR;
-            r.badge = format!("✗ {short}").into();
+            r.badge = short.into();
         }),
         Msg::FolderDone(p, ok, total) => {
             update_row(&s.folder, &p, |r| {
                 if ok == total {
                     r.status = ROW_DONE;
-                    r.badge = format!("✓ {ok}/{total} 성공").into();
+                    r.badge = format!("{ok}/{total} 성공").into();
                 } else {
                     r.status = ROW_PARTIAL;
-                    r.badge = format!("⚠ {ok}/{total} 성공").into();
+                    r.badge = format!("{ok}/{total} 성공").into();
                 }
             });
             refresh_counts(ui);
@@ -770,12 +774,12 @@ fn run_single(ui: &AppWindow, p: Poster, polish: bool) {
                 match convert_file(&input, &out_dir, None, false, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("  ✓ {out}")));
+                        p.send(Msg::Log(format!("  저장: {out}")));
                         drain_warnings(&opts, &p, "    ");
                         p.send(Msg::FileDone(path.clone(), out));
                     }
                     Err(e) => {
-                        p.send(Msg::Log(format!("  ✗ {name}: {e}")));
+                        p.send(Msg::Log(format!("  실패: {name}: {e}")));
                         p.send(Msg::FileError(path.clone(), e.to_string()));
                     }
                 }
@@ -867,10 +871,10 @@ fn run_folder(ui: &AppWindow, p: Poster, polish: bool) {
                 match convert_file(f, &out_dir, Some(&dir), recursive, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("    ✓ {out}")));
+                        p.send(Msg::Log(format!("    저장: {out}")));
                         drain_warnings(&opts, &p, "      ");
                     }
-                    Err(e) => p.send(Msg::Log(format!("    ✗ {name}: {e}"))),
+                    Err(e) => p.send(Msg::Log(format!("    실패: {name}: {e}"))),
                 }
                 p.send(Msg::Progress((i + 1) as f32 / files.len() as f32));
             }
