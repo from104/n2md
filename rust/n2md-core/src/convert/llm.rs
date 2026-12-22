@@ -47,9 +47,50 @@ pub fn polish(md: &str, model: &str, url: Option<&str>) -> (String, Option<Strin
     }
 }
 
-fn agent() -> ureq::Agent {
+/// 변환 전에 다듬기를 쓸 수 있는지 본다. 쓸 수 없으면 까닭을 돌려준다.
+/// 로컬 서버는 `/models` 에 응답이 오는지만 본다(상태 코드·모델 이름은 따지지 않는다).
+pub fn preflight(model: &str, url: Option<&str>) -> Option<String> {
+    let m = model.trim();
+    let lower = m.to_ascii_lowercase();
+    if lower.starts_with("gemini") {
+        std::env::var("GEMINI_API_KEY")
+            .map_or(true, |k| k.trim().is_empty())
+            .then(|| "GEMINI_API_KEY 환경변수가 없다".into())
+    } else if lower == "embedded" || lower.ends_with(".gguf") {
+        super::embedded::find_model(m).is_none().then(|| {
+            if lower == "embedded" {
+                "내장 엔진의 모델 파일이 없다. \"모델 받기\"로 받아야 한다".into()
+            } else {
+                format!("모델 파일이 없다: {m}")
+            }
+        })
+    } else {
+        let base = local_base(url);
+        // Windows 는 닫힌 포트 하나를 알아내는 데 2초쯤 걸리고 localhost 는 주소가 둘이다
+        agent(8)
+            .get(format!("{}/models", base.trim_end_matches('/')))
+            .call()
+            .err()
+            .map(|e| {
+                format!(
+                    "로컬 LLM 서버({base})에 연결하지 못했다 ({}). 서버를 켜거나 다른 엔진을 골라야 한다",
+                    err_kind(&e)
+                )
+            })
+    }
+}
+
+fn local_base(url: Option<&str>) -> String {
+    url.map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(String::from)
+        .or_else(|| std::env::var("N2MD_LLM_URL").ok())
+        .unwrap_or_else(|| DEFAULT_LOCAL_URL.into())
+}
+
+fn agent(timeout_secs: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(600)))
+        .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
         .http_status_as_error(false)
         .build()
         .into()
@@ -68,12 +109,7 @@ const DEFAULT_CHUNK_CHARS: usize = 2500;
 
 /// OpenAI 호환 chat/completions 호출. 긴 문서는 조각으로 나눠 보낸다.
 pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option<String>) {
-    let base = url
-        .map(str::trim)
-        .filter(|u| !u.is_empty())
-        .map(String::from)
-        .or_else(|| std::env::var("N2MD_LLM_URL").ok())
-        .unwrap_or_else(|| DEFAULT_LOCAL_URL.into());
+    let base = local_base(url);
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
     let mut client = LocalClient {
         url,
@@ -164,7 +200,7 @@ impl LocalClient {
                 body["reasoning_effort"] = json!("none");
                 body["chat_template_kwargs"] = json!({ "enable_thinking": false });
             }
-            let mut req = agent().post(&self.url);
+            let mut req = agent(600).post(&self.url);
             if let Some(k) = &self.key {
                 req = req.header("Authorization", &format!("Bearer {k}"));
             }
@@ -352,7 +388,7 @@ fn polish_gemini(md: &str, model: &str) -> (String, Option<String>) {
         .unwrap_or_else(|_| "https://generativelanguage.googleapis.com".into());
     let url = format!("{base}/v1beta/models/{model}:generateContent");
     let body = json!({ "contents": [ { "parts": [ { "text": prompt(md) } ] } ] });
-    let resp = agent()
+    let resp = agent(600)
         .post(&url)
         .header("x-goog-api-key", &key)
         .send_json(&body);
@@ -413,6 +449,34 @@ fn err_kind(e: &ureq::Error) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn preflight_reports_missing_engine() {
+        // 비어 있는 포트: 잡았다가 놓은 포트를 쓴다
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", l.local_addr().unwrap());
+        drop(l);
+        let e = super::preflight("local", Some(&url)).unwrap();
+        assert!(e.contains(&url), "{e}");
+        assert!(super::preflight("/없는/모델.gguf", None).is_some());
+    }
+
+    #[test]
+    fn preflight_accepts_any_http_answer() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", l.local_addr().unwrap());
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _ = s.read(&mut [0; 1024]);
+            s.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .unwrap();
+        });
+        assert_eq!(super::preflight("local", Some(&url)), None);
+        h.join().unwrap();
+    }
+
     #[test]
     fn chunks_skip_tables_and_keep_order() {
         let md = "# 제목\n\n문단 하나\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n둘\n\n셋";
