@@ -75,6 +75,7 @@ fn reset_rows(model: &VecModel<Item>, paths: &[String]) {
             if r.status != ROW_PENDING {
                 r.status = ROW_PENDING;
                 r.badge = SharedString::new();
+                r.out = SharedString::new();
             }
         });
     }
@@ -200,7 +201,23 @@ fn make_item(path: &Path) -> Item {
         display: truncate_path(&p, MAX_PATH_DISPLAY).into(),
         status: ROW_PENDING,
         badge: SharedString::new(),
+        out: SharedString::new(),
     }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// 저장 위치를 상대 경로로 적었어도 나중에 열 수 있게 절대 경로로 바꾼다.
+fn absolute(path: &Path) -> SharedString {
+    std::path::absolute(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .as_ref()
+        .into()
 }
 
 fn count_text(model: &VecModel<Item>) -> SharedString {
@@ -349,9 +366,11 @@ enum Msg {
     Log(String),
     Progress(f32),
     Status(String, i32),
-    FileDone(String, String),
+    /// 원본 경로, 저장한 파일
+    FileDone(String, PathBuf),
     FileError(String, String),
-    FolderDone(String, usize, usize),
+    /// 폴더 경로, 성공 수, 전체 수, 저장한 폴더
+    FolderDone(String, usize, usize, PathBuf),
     Converting(bool),
     AddSingle(Vec<PathBuf>),
     AddFolders(Vec<PathBuf>),
@@ -402,9 +421,11 @@ fn apply(ui: &AppWindow, m: Msg) {
         }
         Msg::Progress(v) => ui.set_progress(v),
         Msg::Status(t, k) => set_status(ui, &t, k),
-        Msg::FileDone(p, name) => {
+        Msg::FileDone(p, out) => {
+            let name = file_name(&out);
             update_row(&s.single, &p, |r| {
                 r.status = ROW_DONE;
+                r.out = absolute(&out);
                 r.badge = if name.is_empty() {
                     "완료".into()
                 } else {
@@ -425,8 +446,11 @@ fn apply(ui: &AppWindow, m: Msg) {
             });
             refresh_counts(ui);
         }
-        Msg::FolderDone(p, ok, total) => {
+        Msg::FolderDone(p, ok, total, out) => {
             update_row(&s.folder, &p, |r| {
+                if ok > 0 {
+                    r.out = absolute(&out);
+                }
                 if ok == total {
                     r.status = ROW_DONE;
                     r.badge = format!("{ok}/{total} 성공").into();
@@ -761,17 +785,65 @@ fn dl_start(ui: &AppWindow, p: Poster) {
     });
 }
 
-fn open_url(url: &str) {
-    let r = if cfg!(windows) {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn()
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(url).spawn()
+/// 변환 결과 파일이나 저장 폴더를 연다. 그 사이 옮겼거나 지웠으면 상태 줄에 알린다.
+fn open_result(ui: &AppWindow, p: &Poster, path: &Path) {
+    debug(&format!("open {}", path.display()));
+    if path.exists() {
+        open_default(&path.to_string_lossy(), p);
     } else {
-        std::process::Command::new("xdg-open").arg(url).spawn()
+        let msg = format!("열 수 없음, 옮겼거나 지운 듯함: {}", path.display());
+        log(ui, &msg);
+        set_status(ui, &msg, ST_WARN);
+    }
+}
+
+/// 파일·폴더·URL 을 시스템 기본 앱으로 연다. 실패하면 상태 줄에 알린다.
+/// `cmd /C start` 는 파일 이름의 `&`·`%` 를 명령으로 읽으므로 쓰지 않는다.
+#[cfg(windows)]
+fn open_default(target: &str, p: &Poster) {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let wide: Vec<u16> = target.encode_utf16().chain([0]).collect();
+    // SAFETY: wide 는 0 으로 끝나고 호출이 끝날 때까지 살아 있다. 나머지 포인터는 비워도 된다.
+    let code = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    // 32 이하면 실패, 31 은 연결된 앱 없음
+    if code <= 32 {
+        open_failed(p, target, &format!("오류 {code}"));
+    }
+}
+
+#[cfg(not(windows))]
+fn open_default(target: &str, p: &Poster) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
     };
-    let _ = r;
+    let (target, p) = (target.to_string(), p.clone());
+    // xdg-open 은 연 앱이 끝날 때까지 돌아오지 않을 수 있어 작업 스레드에서 기다린다
+    std::thread::spawn(
+        move || match std::process::Command::new(opener).arg(&target).status() {
+            Ok(s) if s.success() => {}
+            Ok(s) => open_failed(&p, &target, &s.to_string()),
+            Err(e) => open_failed(&p, &target, &format!("{opener}: {e}")),
+        },
+    );
+}
+
+fn open_failed(p: &Poster, target: &str, why: &str) {
+    p.send(Msg::Log(format!("열기 실패: {target} ({why})")));
+    p.send(Msg::Status(
+        "열지 못함. 기본 앱이 정해져 있는지 확인할 것".into(),
+        ST_WARN,
+    ));
 }
 
 fn run_single(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
@@ -821,7 +893,7 @@ fn run_single(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
                 match convert_file(&input, &out_dir, None, false, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("  저장: {out}")));
+                        p.send(Msg::Log(format!("  저장: {}", file_name(&out))));
                         drain_warnings(&opts, &p, "    ");
                         p.send(Msg::FileDone(path.clone(), out));
                     }
@@ -885,7 +957,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
         for folder in &pending {
             let dir = PathBuf::from(folder);
             if !dir.is_dir() {
-                p.send(Msg::FolderDone(folder.clone(), 0, 0));
+                p.send(Msg::FolderDone(folder.clone(), 0, 0, PathBuf::new()));
                 continue;
             }
             p.send(Msg::Log(format!(
@@ -899,7 +971,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
             };
             let files = collect_files(&dir, &exts, recursive);
             if files.is_empty() {
-                p.send(Msg::FolderDone(folder.clone(), 0, 0));
+                p.send(Msg::FolderDone(folder.clone(), 0, 0, PathBuf::new()));
                 p.send(Msg::Log("  파일 없음".into()));
                 continue;
             }
@@ -915,7 +987,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
                 match convert_file(f, &out_dir, Some(&dir), recursive, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("    저장: {out}")));
+                        p.send(Msg::Log(format!("    저장: {}", file_name(&out))));
                         drain_warnings(&opts, &p, "      ");
                     }
                     Err(e) => p.send(Msg::Log(format!("    실패: {name}: {e}"))),
@@ -923,7 +995,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
                 p.send(Msg::Progress((i + 1) as f32 / files.len() as f32));
             }
             all_ok += ok;
-            p.send(Msg::FolderDone(folder.clone(), ok, files.len()));
+            p.send(Msg::FolderDone(folder.clone(), ok, files.len(), out_dir));
         }
         p.send(Msg::Log(format!(
             "\n전체 완료! (총 성공: {all_ok}/{all_total})"
@@ -1092,7 +1164,18 @@ fn main() -> Result<(), slint::PlatformError> {
             ui.set_dl_state(0);
         }
     });
-    ui.on_open_license(|| open_url(n2md_core::convert::embedded::DEFAULT_MODEL.license_url));
+    let p = poster.clone();
+    ui.on_open_license(move || {
+        open_default(n2md_core::convert::embedded::DEFAULT_MODEL.license_url, &p)
+    });
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_open_result(move |path| open_result(&w.unwrap(), &p, Path::new(path.as_str())));
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_open_result_folder(move |path| {
+        if let Some(dir) = Path::new(path.as_str()).parent() {
+            open_result(&w.unwrap(), &p, dir);
+        }
+    });
     let w = ui.as_weak();
     ui.on_clear_log(move || {
         let ui = w.unwrap();
@@ -1233,6 +1316,7 @@ mod tests {
         let rows = rows.iter().map(|(p, status)| Item {
             status: *status,
             badge: "이전 결과".into(),
+            out: "이전.md".into(),
             ..make_item(Path::new(p))
         });
         VecModel::from(rows.collect::<Vec<_>>())
@@ -1261,5 +1345,9 @@ mod tests {
         assert_eq!(m.row_data(0).unwrap().status, ROW_DONE);
         let b = m.row_data(1).unwrap();
         assert_eq!((b.status, b.badge.as_str()), (ROW_PENDING, ""));
+        assert_eq!(
+            (b.out.as_str(), m.row_data(0).unwrap().out.as_str()),
+            ("", "이전.md")
+        );
     }
 }

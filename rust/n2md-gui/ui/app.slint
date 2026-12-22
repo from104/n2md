@@ -7,6 +7,8 @@ export struct Item {
     // 0 대기, 1 완료, 2 오류, 3 일부 성공
     status: int,
     badge: string,
+    // 저장한 파일(폴더 일괄은 저장한 폴더). 비어 있으면 열 것이 없다
+    out: string,
 }
 
 export struct ExtItem {
@@ -208,6 +210,8 @@ component LinkButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    // 꺼진 동안의 누름이 뒤에 있는 줄로 새지 않게 막는다
+    if !root.enabled: TouchArea { }
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -448,15 +452,25 @@ component OptRow inherits Rectangle {
 }
 
 // 파일 목록 한 줄 (40px). 상태는 오른쪽 글자 색으로만 보인다.
+// 결과가 있으면 줄을 눌러 연다(파일은 결과 파일, 폴더 일괄은 저장 폴더).
 component ItemRow inherits Rectangle {
     in property <Item> item;
     in property <bool> folder;
     in property <bool> busy;
     callback remove();
     callback redo();
+    callback open();
+    callback open-folder();
     height: 40px;
     background: ta.has-hover ? Theme.raised : transparent;
-    ta := TouchArea { }
+    ta := TouchArea {
+        mouse-cursor: root.item.out != "" ? pointer : default;
+        clicked => {
+            if root.item.out != "" {
+                root.open();
+            }
+        }
+    }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
@@ -495,7 +509,18 @@ component ItemRow inherits Rectangle {
                 font-weight: 500;
                 color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
                 vertical-alignment: center;
+                overflow: elide;
             }
+        }
+        if root.item.out != "" && !root.folder: LinkButton {
+            y: (parent.height - self.height) / 2;
+            text: "열기";
+            clicked => { root.open(); }
+        }
+        if root.item.out != "": LinkButton {
+            y: (parent.height - self.height) / 2;
+            text: "폴더";
+            clicked => { root.open-folder(); }
         }
         if root.item.status != 0: LinkButton {
             y: (parent.height - self.height) / 2;
@@ -537,6 +562,8 @@ component FileArea inherits Rectangle {
     in property <bool> busy;
     callback add();
     callback redo(string);
+    callback open(string);
+    callback open-folder(string);
     callback redo-all();
     callback remove(string);
     callback clear();
@@ -647,6 +674,8 @@ component FileArea inherits Rectangle {
                         folder: root.folder;
                         busy: root.busy;
                         redo => { root.redo(it.path); }
+                        open => { root.open(it.out); }
+                        open-folder => { root.open-folder(it.out); }
                         remove => { root.remove(it.path); }
                     }
                 }
@@ -995,6 +1024,8 @@ export component AppWindow inherits Window {
     callback start-folder();
     callback redo-all();
     callback redo-one(string);
+    callback open-result(string);
+    callback open-result-folder(string);
     callback clear-log();
 
     // 확장자 고르기 팝업을 연다 (검증용으로 Rust 에서도 부른다)
@@ -1098,6 +1129,8 @@ export component AppWindow inherits Window {
                 ran: root.single-ran;
                 busy: root.converting;
                 redo(p) => { root.redo-one(p); }
+                open(p) => { root.open-result(p); }
+                open-folder(p) => { root.open-result-folder(p); }
                 redo-all => { root.redo-all(); }
                 drop-title: "변환할 파일을 끌어 놓는다";
                 drop-hint: "HWP · HWPX · PDF · DOCX · PPTX · XLSX · EPUB · HTML · ODT · RTF · 이미지";
@@ -1144,6 +1177,8 @@ export component AppWindow inherits Window {
                 ran: root.folder-ran;
                 busy: root.converting;
                 redo(p) => { root.redo-one(p); }
+                open(p) => { root.open-result(p); }
+                open-folder(p) => { root.open-result(p); }
                 redo-all => { root.redo-all(); }
                 folder: true;
                 drop-title: "변환할 폴더를 끌어 놓는다";
