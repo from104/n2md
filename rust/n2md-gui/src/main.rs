@@ -10,7 +10,7 @@
 
 slint::include_modules!();
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -40,6 +40,44 @@ struct State {
     folder: Rc<VecModel<Item>>,
     exts: Rc<VecModel<ExtItem>>,
     log: Rc<VecModel<SharedString>>,
+    /// 다듬기를 쓸 수 없어 보류한 변환 (폴더 일괄인지, 대상)
+    held: Rc<RefCell<Option<(bool, Scope)>>>,
+}
+
+/// 변환 대상
+#[derive(Clone, Debug, PartialEq)]
+enum Scope {
+    /// 대기 중인 항목. 대기 중인 항목이 없으면 목록 전체를 다시 변환한다
+    Auto,
+    /// 끝난 항목까지 목록 전체
+    All,
+    /// 한 줄만
+    One(String),
+}
+
+/// `scope` 에 드는 항목의 경로. 목록 순서를 지킨다.
+fn targets(model: &VecModel<Item>, scope: &Scope) -> Vec<String> {
+    let all = *scope == Scope::All || (*scope == Scope::Auto && !has_pending(model));
+    model
+        .iter()
+        .filter(|r| match scope {
+            Scope::One(p) => r.path == p.as_str(),
+            _ => all || r.status == ROW_PENDING,
+        })
+        .map(|r| r.path.to_string())
+        .collect()
+}
+
+/// 끝난 항목을 대기로 되돌린다.
+fn reset_rows(model: &VecModel<Item>, paths: &[String]) {
+    for path in paths {
+        update_row(model, path, |r| {
+            if r.status != ROW_PENDING {
+                r.status = ROW_PENDING;
+                r.badge = SharedString::new();
+            }
+        });
+    }
 }
 
 thread_local! {
@@ -183,6 +221,9 @@ fn refresh_counts(ui: &AppWindow) {
     let s = st();
     ui.set_single_count(count_text(&s.single));
     ui.set_folder_count(count_text(&s.folder));
+    let ran = |m: &VecModel<Item>| m.iter().filter(|r| r.status != ROW_PENDING).count() as i32;
+    ui.set_single_ran(ran(&s.single));
+    ui.set_folder_ran(ran(&s.folder));
 }
 
 fn find_row(model: &VecModel<Item>, path: &str) -> Option<usize> {
@@ -197,17 +238,21 @@ fn update_row(model: &VecModel<Item>, path: &str, f: impl FnOnce(&mut Item)) {
     }
 }
 
+/// 이미 변환한 파일을 다시 넣으면 대기로 되돌린다.
 fn add_single(ui: &AppWindow, paths: Vec<PathBuf>) {
     let s = st();
     for p in paths.into_iter().filter(|p| p.is_file()) {
-        if find_row(&s.single, &p.to_string_lossy()).is_none() {
+        let path = p.to_string_lossy();
+        if find_row(&s.single, &path).is_none() {
             s.single.push(make_item(&p));
+        } else {
+            reset_rows(&s.single, &[path.into_owned()]);
         }
     }
     refresh_counts(ui);
 }
 
-/// 폴더는 그대로, 파일은 상위 폴더로 바꿔 넣는다.
+/// 폴더는 그대로, 파일은 상위 폴더로 바꿔 넣는다. 이미 변환한 폴더는 대기로 되돌린다.
 fn add_folders(ui: &AppWindow, paths: Vec<PathBuf>) {
     let s = st();
     for p in paths {
@@ -221,8 +266,11 @@ fn add_folders(ui: &AppWindow, paths: Vec<PathBuf>) {
         } else {
             continue;
         };
-        if find_row(&s.folder, &dir.to_string_lossy()).is_none() {
+        let path = dir.to_string_lossy();
+        if find_row(&s.folder, &path).is_none() {
             s.folder.push(make_item(&dir));
+        } else {
+            reset_rows(&s.folder, &[path.into_owned()]);
         }
     }
     rescan_folders(ui);
@@ -313,6 +361,8 @@ enum Msg {
     Dl(f32, String),
     /// 모델 받기 끝 (성공하면 경로)
     DlDone(Result<String, String>),
+    /// 다듬기 준비 확인 끝 (폴더 일괄인지, 대상, 쓸 수 없으면 까닭)
+    LlmChecked(bool, Scope, Option<String>),
 }
 
 fn apply(ui: &AppWindow, m: Msg) {
@@ -323,12 +373,25 @@ fn apply(ui: &AppWindow, m: Msg) {
             ui.set_dl_value(v);
             ui.set_dl_text(t.into());
         }
+        Msg::LlmChecked(folder, scope, problem) => {
+            ui.set_converting(false);
+            match problem {
+                None => run(ui, Poster(ui.as_weak()), folder, &scope, true),
+                Some(e) => {
+                    *s.held.borrow_mut() = Some((folder, scope));
+                    log(ui, &format!("변환 보류 - LLM 다듬기를 쓸 수 없음: {e}"));
+                    ui.set_llm_notice(e.into());
+                    set_status(ui, "LLM 다듬기를 쓸 수 없어 변환을 시작하지 않음", ST_WARN);
+                }
+            }
+        }
         Msg::DlDone(r) => {
             ui.set_dl_state(0);
             match r {
                 Ok(p) => {
                     log(ui, &format!("모델 받기 완료: {p}"));
                     ui.set_gguf_found(p.into());
+                    ui.set_llm_notice("".into());
                     set_status(ui, "모델 받기 완료", ST_OK);
                 }
                 Err(e) => {
@@ -342,27 +405,34 @@ fn apply(ui: &AppWindow, m: Msg) {
         Msg::FileDone(p, name) => {
             update_row(&s.single, &p, |r| {
                 r.status = ROW_DONE;
-                r.badge = format!("✓ {}", if name.is_empty() { "완료" } else { &name }).into();
+                r.badge = if name.is_empty() {
+                    "완료".into()
+                } else {
+                    name.into()
+                };
             });
             refresh_counts(ui);
         }
-        Msg::FileError(p, err) => update_row(&s.single, &p, |r| {
-            let short: String = if err.chars().count() > 30 {
-                format!("{}...", err.chars().take(30).collect::<String>())
-            } else {
-                err.clone()
-            };
-            r.status = ROW_ERROR;
-            r.badge = format!("✗ {short}").into();
-        }),
+        Msg::FileError(p, err) => {
+            update_row(&s.single, &p, |r| {
+                let short: String = if err.chars().count() > 30 {
+                    format!("{}...", err.chars().take(30).collect::<String>())
+                } else {
+                    err.clone()
+                };
+                r.status = ROW_ERROR;
+                r.badge = short.into();
+            });
+            refresh_counts(ui);
+        }
         Msg::FolderDone(p, ok, total) => {
             update_row(&s.folder, &p, |r| {
                 if ok == total {
                     r.status = ROW_DONE;
-                    r.badge = format!("✓ {ok}/{total} 성공").into();
+                    r.badge = format!("{ok}/{total} 성공").into();
                 } else {
                     r.status = ROW_PARTIAL;
-                    r.badge = format!("⚠ {ok}/{total} 성공").into();
+                    r.badge = format!("{ok}/{total} 성공").into();
                 }
             });
             refresh_counts(ui);
@@ -434,6 +504,10 @@ fn settings_path() -> Option<PathBuf> {
 
 fn load_settings(ui: &AppWindow) {
     ui.set_embedded_available(cfg!(feature = "embedded-llm"));
+    // 기본 엔진은 내장 엔진(화면 초깃값 2). 내장 엔진이 없는 빌드만 로컬 서버로 둔다
+    if !cfg!(feature = "embedded-llm") {
+        ui.set_llm_backend(0);
+    }
     if cfg!(feature = "embedded-llm")
         && let Some(p) = n2md_core::convert::embedded::find_model("embedded")
     {
@@ -451,9 +525,16 @@ fn load_settings(ui: &AppWindow) {
         ui.set_llm_enabled(b);
     }
     if let Some(b) = llm["backend"].as_str() {
+        // 0.2.0 은 쓰지 않아도 기본값 "local" 을 저장했다. 다듬기를 켠 적 없고
+        // 서버 설정이 그때 기본값 그대로면 고른 것이 아니므로 새 기본값을 쓴다.
+        let old_default = b == "local"
+            && llm["enabled"].as_bool() == Some(false)
+            && llm["url"].as_str() == Some("http://localhost:11434/v1")
+            && llm["model"].as_str() == Some("gemma4:e2b");
         ui.set_llm_backend(match b {
             "gemini" => 1,
             "embedded" if cfg!(feature = "embedded-llm") => 2,
+            _ if old_default && cfg!(feature = "embedded-llm") => 2,
             _ => 0,
         });
     }
@@ -497,53 +578,99 @@ fn save_settings(ui: &AppWindow) {
     }
 }
 
-/// 화면 설정으로 변환 옵션을 만들고, 다듬기를 켰으면 로그에 남긴다.
-fn llm_options(ui: &AppWindow) -> ConvertOptions {
-    save_settings(ui);
+/// 화면에서 고른 엔진의 모델 이름과 서버 주소. 다듬기를 껐으면 None.
+fn llm_target(ui: &AppWindow) -> Option<(String, Option<String>)> {
     if !ui.get_llm_enabled() {
-        return ConvertOptions::default();
+        return None;
     }
-    let gemini = ui.get_llm_backend() == 1;
-    if ui.get_llm_backend() == 2 {
-        let g = ui.get_llm_gguf().trim().to_string();
-        let shown = if g.is_empty() {
-            ui.get_gguf_found().to_string()
-        } else {
-            g.clone()
-        };
-        log(ui, &format!("LLM 다듬기: 내장 엔진 ({shown})"));
-        return ConvertOptions {
-            model: Some(if g.is_empty() { "embedded".into() } else { g }),
-            llm_url: None,
-            warnings: Some(Default::default()),
-        };
-    }
-    let model = if gemini {
-        let m = ui.get_gemini_model().trim().to_string();
-        if m.to_ascii_lowercase().starts_with("gemini") {
-            m
-        } else {
-            "gemini-2.5-flash".to_string()
-        }
-    } else {
-        let m = ui.get_llm_model().trim().to_string();
-        if m.is_empty() { "local".to_string() } else { m }
+    let or = |t: SharedString, default: &str| {
+        let t = t.trim();
+        if t.is_empty() { default } else { t }.to_string()
     };
-    let url = ui.get_llm_url().trim().to_string();
-    if gemini {
-        log(ui, &format!("LLM 다듬기: Gemini ({model})"));
-        if !ui.get_gemini_key_ok() {
-            log(
-                ui,
-                "  주의: GEMINI_API_KEY 환경변수가 없어 다듬기 없이 원문을 저장한다",
-            );
+    Some(match ui.get_llm_backend() {
+        2 => (or(ui.get_llm_gguf(), "embedded"), None),
+        1 => {
+            let m = or(ui.get_gemini_model(), "gemini-2.5-flash");
+            let ok = m.to_ascii_lowercase().starts_with("gemini");
+            (if ok { m } else { "gemini-2.5-flash".into() }, None)
         }
+        _ => {
+            let url = ui.get_llm_url().trim().to_string();
+            (
+                or(ui.get_llm_model(), "local"),
+                (!url.is_empty()).then_some(url),
+            )
+        }
+    })
+}
+
+fn has_pending(m: &VecModel<Item>) -> bool {
+    m.iter().any(|r| r.status == ROW_PENDING)
+}
+
+/// 변환을 시작한다. 변환할 것이 없으면 확인을 건너뛰고 안내만 띄운다.
+fn start(ui: &AppWindow, p: Poster, folder: bool, scope: Scope) {
+    let s = st();
+    let model = if folder { &s.folder } else { &s.single };
+    if targets(model, &scope).is_empty() || (folder && selected_exts().is_empty()) {
+        run(ui, p, folder, &scope, true);
     } else {
-        log(ui, &format!("LLM 다듬기: 로컬 {url} ({model})"));
+        check_then_run(ui, p, folder, scope);
     }
+}
+
+fn run(ui: &AppWindow, p: Poster, folder: bool, scope: &Scope, polish: bool) {
+    if folder {
+        run_folder(ui, p, scope, polish);
+    } else {
+        run_single(ui, p, scope, polish);
+    }
+}
+
+/// 다듬기를 켰으면 엔진을 쓸 수 있는지 먼저 확인하고 변환을 시작한다.
+/// 서버 확인은 몇 초 걸릴 수 있어 작업 스레드에서 한다. 결과는 `Msg::LlmChecked` 로 온다.
+fn check_then_run(ui: &AppWindow, p: Poster, folder: bool, scope: Scope) {
+    if ui.get_converting() {
+        return;
+    }
+    ui.set_llm_notice("".into());
+    let Some((model, url)) = llm_target(ui) else {
+        run(ui, p, folder, &scope, true);
+        return;
+    };
+    ui.set_converting(true);
+    set_status(ui, "LLM 다듬기 준비 확인 중...", ST_BUSY);
+    std::thread::spawn(move || {
+        let problem = n2md_core::convert::llm::preflight(&model, url.as_deref());
+        p.send(Msg::LlmChecked(folder, scope, problem));
+    });
+}
+
+/// 화면 설정으로 변환 옵션을 만들고, 다듬기를 켰으면 로그에 남긴다.
+/// `polish` 가 거짓이면 이번 변환만 다듬지 않는다.
+fn llm_options(ui: &AppWindow, polish: bool) -> ConvertOptions {
+    save_settings(ui);
+    let Some((model, llm_url)) = llm_target(ui).filter(|_| polish) else {
+        return ConvertOptions::default();
+    };
+    let shown = match ui.get_llm_backend() {
+        2 => {
+            // 앱을 켠 뒤에 받은 모델도 보이게 다시 찾는다
+            let found = n2md_core::convert::embedded::find_model(&model)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if model == "embedded" {
+                ui.set_gguf_found(found.as_str().into());
+            }
+            format!("내장 엔진 ({found})")
+        }
+        1 => format!("Gemini ({model})"),
+        _ => format!("로컬 {} ({model})", llm_url.as_deref().unwrap_or("")),
+    };
+    log(ui, &format!("LLM 다듬기: {shown}"));
     ConvertOptions {
         model: Some(model),
-        llm_url: (!gemini && !url.is_empty()).then_some(url),
+        llm_url,
         warnings: Some(Default::default()),
     }
 }
@@ -647,28 +774,25 @@ fn open_url(url: &str) {
     let _ = r;
 }
 
-fn start_single(ui: &AppWindow, p: Poster) {
+fn run_single(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
     if ui.get_converting() {
         return;
     }
     let s = st();
-    let pending: Vec<String> = s
-        .single
-        .iter()
-        .filter(|r| r.status == ROW_PENDING)
-        .map(|r| r.path.to_string())
-        .collect();
+    let pending = targets(&s.single, scope);
     if pending.is_empty() {
         let msg = if s.single.row_count() > 0 {
-            "모든 파일이 이미 변환되었습니다. 목록을 비우고 새 파일을 추가하세요."
+            "다시 변환할 파일이 목록에 없음"
         } else {
             "변환할 파일을 추가해주세요."
         };
         set_status(ui, msg, ST_WARN);
         return;
     }
+    reset_rows(&s.single, &pending);
+    refresh_counts(ui);
     let output = ui.get_single_output().to_string();
-    let opts = llm_options(ui);
+    let opts = llm_options(ui, polish);
     ui.set_converting(true);
     ui.set_progress(0.0);
     std::thread::spawn(move || {
@@ -697,12 +821,12 @@ fn start_single(ui: &AppWindow, p: Poster) {
                 match convert_file(&input, &out_dir, None, false, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("  ✓ {out}")));
+                        p.send(Msg::Log(format!("  저장: {out}")));
                         drain_warnings(&opts, &p, "    ");
                         p.send(Msg::FileDone(path.clone(), out));
                     }
                     Err(e) => {
-                        p.send(Msg::Log(format!("  ✗ {name}: {e}")));
+                        p.send(Msg::Log(format!("  실패: {name}: {e}")));
                         p.send(Msg::FileError(path.clone(), e.to_string()));
                     }
                 }
@@ -724,20 +848,15 @@ fn start_single(ui: &AppWindow, p: Poster) {
     });
 }
 
-fn start_folder(ui: &AppWindow, p: Poster) {
+fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
     if ui.get_converting() {
         return;
     }
     let s = st();
-    let pending: Vec<String> = s
-        .folder
-        .iter()
-        .filter(|r| r.status == ROW_PENDING)
-        .map(|r| r.path.to_string())
-        .collect();
+    let pending = targets(&s.folder, scope);
     if pending.is_empty() {
         let msg = if s.folder.row_count() > 0 {
-            "모든 폴더가 이미 변환되었습니다. 목록을 비우고 새 폴더를 추가하세요."
+            "다시 변환할 폴더가 목록에 없음"
         } else {
             "변환할 폴더를 추가해주세요."
         };
@@ -749,9 +868,11 @@ fn start_folder(ui: &AppWindow, p: Poster) {
         set_status(ui, "변환할 확장자를 하나 이상 선택해주세요.", ST_WARN);
         return;
     }
+    reset_rows(&s.folder, &pending);
+    rescan_folders(ui);
     let output = ui.get_folder_output().to_string();
     let recursive = ui.get_include_subfolders();
-    let opts = llm_options(ui);
+    let opts = llm_options(ui, polish);
     ui.set_converting(true);
     ui.set_progress(0.0);
     std::thread::spawn(move || {
@@ -794,10 +915,10 @@ fn start_folder(ui: &AppWindow, p: Poster) {
                 match convert_file(f, &out_dir, Some(&dir), recursive, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("    ✓ {out}")));
+                        p.send(Msg::Log(format!("    저장: {out}")));
                         drain_warnings(&opts, &p, "      ");
                     }
-                    Err(e) => p.send(Msg::Log(format!("    ✗ {name}: {e}"))),
+                    Err(e) => p.send(Msg::Log(format!("    실패: {name}: {e}"))),
                 }
                 p.send(Msg::Progress((i + 1) as f32 / files.len() as f32));
             }
@@ -841,6 +962,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 .collect::<Vec<_>>(),
         )),
         log: Rc::new(VecModel::default()),
+        held: Rc::default(),
     };
     ui.set_single_items(ModelRc::from(state.single.clone()));
     ui.set_folder_items(ModelRc::from(state.folder.clone()));
@@ -931,9 +1053,32 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // 변환·로그
     let (w, p) = (ui.as_weak(), poster.clone());
-    ui.on_start_single(move || start_single(&w.unwrap(), p.clone()));
+    ui.on_start_single(move || start(&w.unwrap(), p.clone(), false, Scope::Auto));
     let (w, p) = (ui.as_weak(), poster.clone());
-    ui.on_start_folder(move || start_folder(&w.unwrap(), p.clone()));
+    ui.on_redo_all(move || {
+        let ui = w.unwrap();
+        start(&ui, p.clone(), ui.get_page() == 1, Scope::All);
+    });
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_redo_one(move |path| {
+        let ui = w.unwrap();
+        start(&ui, p.clone(), ui.get_page() == 1, Scope::One(path.into()));
+    });
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_start_raw(move || {
+        let ui = w.unwrap();
+        if ui.get_converting() {
+            return;
+        }
+        ui.set_llm_notice("".into());
+        // 보류한 변환과 같은 화면이면 그 대상을 그대로 변환한다
+        let folder = ui.get_page() == 1;
+        let held = st().held.borrow_mut().take();
+        let scope = held.filter(|h| h.0 == folder).map_or(Scope::Auto, |h| h.1);
+        run(&ui, p.clone(), folder, &scope, false);
+    });
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_start_folder(move || start(&w.unwrap(), p.clone(), true, Scope::Auto));
     let w = ui.as_weak();
     ui.on_dl_ask(move || dl_ask(&w.unwrap()));
     let (w, p) = (ui.as_weak(), poster.clone());
@@ -983,7 +1128,11 @@ fn main() -> Result<(), slint::PlatformError> {
     });
 
     // 명령행 인자: 파일은 단일 목록, 폴더는 폴더 목록
-    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let args: Vec<PathBuf> = std::env::args_os()
+        .skip(1)
+        // 끌어 놓은 경로와 같은 꼴이어야 같은 파일이 두 줄로 들어가지 않는다
+        .map(|a| std::path::absolute(&a).unwrap_or_else(|_| a.into()))
+        .collect();
     let (dirs, files): (Vec<_>, Vec<_>) = args.into_iter().partition(|p| p.is_dir());
     if !files.is_empty() {
         add_single(&ui, files);
@@ -1059,13 +1208,13 @@ fn main() -> Result<(), slint::PlatformError> {
             move || {
                 let ui = w.unwrap();
                 if auto == "folder" {
-                    start_folder(&ui, p.clone());
+                    start(&ui, p.clone(), true, Scope::Auto);
                 } else if auto == "model-ask" {
                     dl_ask(&ui);
                 } else if auto == "model-get" {
                     dl_start(&ui, p.clone());
                 } else {
-                    start_single(&ui, p.clone());
+                    start(&ui, p.clone(), false, Scope::Auto);
                 }
             },
         );
@@ -1074,4 +1223,43 @@ fn main() -> Result<(), slint::PlatformError> {
     let r = ui.run();
     save_settings(&ui);
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(rows: &[(&str, i32)]) -> VecModel<Item> {
+        let rows = rows.iter().map(|(p, status)| Item {
+            status: *status,
+            badge: "이전 결과".into(),
+            ..make_item(Path::new(p))
+        });
+        VecModel::from(rows.collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn auto_takes_pending_first() {
+        let m = list(&[("a", ROW_DONE), ("b", ROW_PENDING), ("c", ROW_ERROR)]);
+        assert_eq!(targets(&m, &Scope::Auto), ["b"]);
+        assert_eq!(targets(&m, &Scope::All), ["a", "b", "c"]);
+        assert_eq!(targets(&m, &Scope::One("a".into())), ["a"]);
+        assert!(targets(&m, &Scope::One("없음".into())).is_empty());
+    }
+
+    #[test]
+    fn auto_redoes_all_when_nothing_pending() {
+        let m = list(&[("a", ROW_DONE), ("b", ROW_PARTIAL), ("c", ROW_ERROR)]);
+        assert_eq!(targets(&m, &Scope::Auto), ["a", "b", "c"]);
+        assert!(targets(&list(&[]), &Scope::Auto).is_empty());
+    }
+
+    #[test]
+    fn reset_touches_only_given_rows() {
+        let m = list(&[("a", ROW_DONE), ("b", ROW_ERROR)]);
+        reset_rows(&m, &["b".into()]);
+        assert_eq!(m.row_data(0).unwrap().status, ROW_DONE);
+        let b = m.row_data(1).unwrap();
+        assert_eq!((b.status, b.badge.as_str()), (ROW_PENDING, ""));
+    }
 }
