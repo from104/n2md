@@ -67,7 +67,7 @@ n2md --help | --version
 
 변환 결과의 Markdown 서식(제목 표시, 목록, 줄바꿈)만 고친다. 낱말을 바꾸거나 더하고 빼지 않도록 지시하고 결과의 낱말이 원문과 다르거나 링크가 빠진 조각은 원문을 그대로 쓴다. 표와 그림 덩어리는 모델에 보내지 않는다. 실패하면 경고를 내고 다듬지 않은 결과를 저장한다.
 
-GUI 에서는 단일 파일·폴더 일괄 페이지의 "LLM 으로 다듬기" 카드에서 켜고 백엔드를 고른다. 설정은 `~/.config/n2md/settings.json`(Windows `%APPDATA%\n2md\settings.json`)에 저장한다. API 키는 저장하지 않는다.
+GUI 에서는 단일 파일·폴더 일괄 페이지의 "LLM 으로 다듬기" 카드에서 켜고 백엔드를 고른다. 기본은 내장 엔진이고 모델은 처음 한 번 받아야 한다. 변환을 누르면 모델 파일·서버·API 키가 있는지 먼저 확인하고 없으면 변환을 시작하지 않고 카드에 까닭을 보인다. 이때 "다듬지 않고 변환"으로 이어 갈 수 있다. 설정은 `~/.config/n2md/settings.json`(Windows `%APPDATA%\n2md\settings.json`)에 저장한다. API 키는 저장하지 않는다.
 
 | 백엔드 | CLI `--model` | 설명 |
 |---|---|---|
@@ -76,6 +76,8 @@ GUI 에서는 단일 파일·폴더 일괄 페이지의 "LLM 으로 다듬기" �
 | Gemini | `gemini-` 로 시작하는 이름 (예: `gemini-2.5-flash`) | `GEMINI_API_KEY` 환경변수 필요 |
 
 ![LLM 다듬기 카드, 내장 엔진](docs/screenshots/rust-llm-embedded.png)
+
+![모델이 없을 때의 안내](docs/screenshots/rust-llm-missing.png)
 
 ### 모델 받기 (내장 엔진)
 

@@ -91,6 +91,41 @@ component KindIcon inherits Rectangle {
     }
 }
 
+// 기호 아이콘. 글꼴에 기호가 없으면 Windows 에서 빈 상자로 나오므로 글자 대신 선으로 그린다.
+// kind: close, check, warn, up, down, theme, info
+component SymbolIcon inherits Rectangle {
+    in property <string> kind;
+    in property <color> tint: Theme.text-dim;
+    in property <length> stroke: 1.5px;
+    width: 14px;
+    height: 14px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.tint;
+        stroke-width: root.stroke;
+        commands: root.kind == "close" ? "M 3.5 3.5 L 12.5 12.5 M 12.5 3.5 L 3.5 12.5"
+            : root.kind == "check" ? "M 2.5 8.5 L 6.5 12.5 L 13.5 4"
+            : root.kind == "warn" ? "M 8 2 L 15 14 L 1 14 Z M 8 6.5 L 8 10 M 8 11.2 L 8 12.4"
+            : root.kind == "up" ? "M 3.5 10.5 L 8 6 L 12.5 10.5"
+            : root.kind == "down" ? "M 3.5 6 L 8 10.5 L 12.5 6"
+            : root.kind == "theme" ? "M 8 1.5 A 6.5 6.5 0 0 1 8 14.5 A 6.5 6.5 0 0 1 8 1.5 Z"
+            : root.kind == "info" ? "M 8 1.5 A 6.5 6.5 0 0 1 8 14.5 A 6.5 6.5 0 0 1 8 1.5 Z M 8 7.2 L 8 11.5 M 8 4.4 L 8 5.8"
+            : "";
+    }
+    // 테마 아이콘의 채운 왼쪽 반원
+    if root.kind == "theme": Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.tint;
+        commands: "M 8 1.5 A 6.5 6.5 0 0 0 8 14.5 Z";
+    }
+}
+
 // 주 버튼 (accent-bg 바탕)
 component AccentButton inherits Rectangle {
     in property <string> text;
@@ -122,13 +157,26 @@ component AccentButton inherits Rectangle {
 component GhostButton inherits Rectangle {
     in property <string> text;
     in property <bool> filled;
+    // 글 오른쪽에 붙일 SymbolIcon 종류 (빈 값이면 없음)
+    in property <string> icon;
+    property <length> icon-space: root.icon == "" ? 0px : 16px;
     callback clicked();
     height: 30px;
-    min-width: txt.preferred-width + 24px;
+    min-width: txt.preferred-width + 24px + root.icon-space;
     horizontal-stretch: 0;
     border-radius: Theme.radius-sm;
     background: ta.has-hover || root.filled ? Theme.raised : transparent;
+    if root.icon != "": SymbolIcon {
+        x: (root.width + txt.preferred-width - root.icon-space) / 2 + 4px;
+        y: (root.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        kind: root.icon;
+        tint: txt.color;
+    }
     txt := Text {
+        x: 0px;
+        width: root.width - root.icon-space;
         text: root.text;
         color: ta.has-hover ? Theme.text : Theme.text-dim;
         font-size: 13px;
@@ -167,19 +215,17 @@ component LinkButton inherits Rectangle {
 
 // 머리줄 오른쪽 도구 단추
 component IconButton inherits Rectangle {
-    in property <string> glyph;
+    // SymbolIcon 종류
+    in property <string> icon;
     in property <bool> active;
     callback clicked();
     width: 32px;
     height: 32px;
     border-radius: Theme.radius-sm;
     background: ta.has-hover || root.active ? Theme.raised : transparent;
-    Text {
-        text: root.glyph;
-        color: ta.has-hover || root.active ? Theme.text : Theme.text-dim;
-        font-size: 15px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    SymbolIcon {
+        kind: root.icon;
+        tint: ta.has-hover || root.active ? Theme.text : Theme.text-dim;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -228,13 +274,12 @@ component Check inherits Rectangle {
             border-width: root.checked ? 0px : 1.5px;
             border-color: Theme.line-strong;
             background: root.checked ? Theme.accent-bg : Theme.field;
-            if root.checked: Text {
-                text: "✓";
-                color: Theme.on-accent;
-                font-size: 12px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            if root.checked: SymbolIcon {
+                width: 12px;
+                height: 12px;
+                kind: "check";
+                tint: Theme.on-accent;
+                stroke: 2px;
             }
         }
         Text {
@@ -429,12 +474,24 @@ component ItemRow inherits Rectangle {
             overflow: elide;
             horizontal-stretch: 1;
         }
-        Text {
-            text: root.item.badge;
-            font-size: 12px;
-            font-weight: 500;
-            color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
-            vertical-alignment: center;
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            spacing: 5px;
+            if root.item.status != 0: SymbolIcon {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                kind: root.item.status == 1 ? "check" : root.item.status == 2 ? "close" : "warn";
+                tint: badge-text.color;
+            }
+            badge-text := Text {
+                text: root.item.badge;
+                font-size: 12px;
+                font-weight: 500;
+                color: root.item.status == 1 ? Theme.ok : root.item.status == 2 ? Theme.error : root.item.status == 3 ? Theme.warn : Theme.text-faint;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
             width: 28px;
@@ -442,10 +499,11 @@ component ItemRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: Theme.radius-xs;
             background: x-ta.has-hover ? Theme.error-soft : transparent;
-            Text {
-                text: "✕";
-                font-size: 13px;
-                color: x-ta.has-hover ? Theme.error : Theme.text-faint;
+            SymbolIcon {
+                width: 12px;
+                height: 12px;
+                kind: "close";
+                tint: x-ta.has-hover ? Theme.error : Theme.text-faint;
             }
             x-ta := TouchArea {
                 mouse-cursor: pointer;
@@ -594,10 +652,18 @@ component OptionsCard inherits Card {
     in-out property <string> gguf;
     in property <bool> embedded-available;
     in property <string> gguf-found;
+    property <bool> no-gguf: root.gguf == "" && root.gguf-found == "";
     in-out property <string> url;
     in-out property <string> model;
     in-out property <string> gemini-model;
     in property <bool> gemini-key-ok;
+    in-out property <string> notice; // 다듬기를 쓸 수 없는 까닭 (비면 없음)
+    callback start-raw();            // 다듬지 않고 변환
+    // 엔진 설정을 바꾸면 이전 확인 결과는 버린다
+    changed enabled => { root.notice = ""; }
+    changed backend => { root.notice = ""; }
+    changed gguf => { root.notice = ""; }
+    changed url => { root.notice = ""; }
     in property <int> dl-state;      // 0 대기, 1 확인 묻는 중, 2 받는 중
     in property <string> dl-info;
     in property <string> dl-text;
@@ -675,8 +741,8 @@ component OptionsCard inherits Card {
             label: "LLM 다듬기";
             Text {
                 horizontal-stretch: 1;
-                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 1 ? "Gemini · " + root.gemini-model : "내장 엔진";
-                color: root.enabled ? Theme.text : Theme.text-faint;
+                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 1 ? "Gemini · " + root.gemini-model : root.no-gguf ? "내장 엔진 · 모델 없음, 받아야 쓸 수 있다" : "내장 엔진";
+                color: !root.enabled ? Theme.text-faint : root.backend == 2 && root.no-gguf ? Theme.warn : Theme.text;
                 font-size: 13px;
                 vertical-alignment: center;
                 overflow: elide;
@@ -693,8 +759,8 @@ component OptionsCard inherits Card {
             row-height: 40px;
             Segment {
                 height: 32px; y: (parent.height - self.height) / 2;
-                SegItem { item-height: 26px; text: "로컬 서버"; active: root.backend == 0; clicked => { root.backend = 0; } }
                 if root.embedded-available: SegItem { item-height: 26px; text: "내장 엔진"; active: root.backend == 2; clicked => { root.backend = 2; } }
+                SegItem { item-height: 26px; text: "로컬 서버"; active: root.backend == 0; clicked => { root.backend = 0; } }
                 SegItem { item-height: 26px; text: "Gemini"; active: root.backend == 1; clicked => { root.backend = 1; } }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -759,7 +825,7 @@ component OptionsCard inherits Card {
         if root.enabled && root.backend == 2 && root.dl-state == 1: OptRow {
             label: "";
             divider: false;
-            row-height: 52px;
+            row-height: 76px;
             Text {
                 horizontal-stretch: 1;
                 text: root.dl-info;
@@ -808,6 +874,20 @@ component OptionsCard inherits Card {
                 wrap: word-wrap;
             }
         }
+        if root.enabled && root.notice != "" && root.dl-state == 0: OptRow {
+            label: "";
+            divider: false;
+            row-height: 52px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.notice;
+                color: Theme.warn;
+                font-size: 12px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            GhostButton { y: (parent.height - self.height) / 2; text: "다듬지 않고 변환"; clicked => { root.start-raw(); } }
+        }
         if root.enabled: Rectangle { height: 6px; }
     }
 }
@@ -841,7 +921,9 @@ export component AppWindow inherits Window {
     in property <int> ext-more;
 
     in-out property <bool> llm-enabled;
-    in-out property <int> llm-backend;
+    in-out property <int> llm-backend: 2;
+    in-out property <string> llm-notice;
+    callback start-raw();
     in-out property <string> llm-url: "http://localhost:11434/v1";
     in-out property <string> llm-model: "gemma4:e2b";
     in-out property <string> gemini-model: "gemini-2.5-flash";
@@ -868,7 +950,7 @@ export component AppWindow inherits Window {
     in property <string> status-text: "준비됨";
     // 0 기본, 1 진행, 2 성공, 3 경고, 4 오류
     in property <int> status-kind: 0;
-    in property <string> dnd-text: "✓ 드래그 앤 드롭 지원";
+    in property <string> dnd-text: "드래그 앤 드롭 지원";
     in property <bool> dnd-ok: true;
     in property <bool> drop-hover;
 
@@ -957,12 +1039,12 @@ export component AppWindow inherits Window {
                     alignment: end;
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        glyph: "◐";
+                        icon: "theme";
                         clicked => { Theme.dark = !Theme.dark; }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
-                        glyph: "ⓘ";
+                        icon: "info";
                         active: root.page == 2;
                         clicked => {
                             if root.page == 2 {
@@ -1008,6 +1090,8 @@ export component AppWindow inherits Window {
                 gguf <=> root.llm-gguf;
                 embedded-available: root.embedded-available;
                 gguf-found: root.gguf-found;
+                notice <=> root.llm-notice;
+                start-raw => { root.start-raw(); }
                 dl-state: root.dl-state;
                 dl-info: root.dl-info;
                 dl-text: root.dl-text;
@@ -1055,6 +1139,8 @@ export component AppWindow inherits Window {
                 gguf <=> root.llm-gguf;
                 embedded-available: root.embedded-available;
                 gguf-found: root.gguf-found;
+                notice <=> root.llm-notice;
+                start-raw => { root.start-raw(); }
                 dl-state: root.dl-state;
                 dl-info: root.dl-info;
                 dl-text: root.dl-text;
@@ -1179,7 +1265,8 @@ export component AppWindow inherits Window {
                 }
                 GhostButton {
                     y: (parent.height - self.height) / 2;
-                    text: root.log-open ? "로그 ▾" : "로그 ▴";
+                    text: "로그";
+                    icon: root.log-open ? "down" : "up";
                     filled: root.log-open;
                     clicked => { root.log-open = !root.log-open; }
                 }

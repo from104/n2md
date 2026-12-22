@@ -64,6 +64,8 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 4. 결과의 낱말 모음(`<br>` 제외)이 원문과 같고 링크가 모두 남아 있을 때만 받아들인다. 아니면 원문 조각을 쓰고 경고 수를 센다.
 5. 첫 조각부터 실패하면(서버 없음 등) 원문을 돌려주고 경고를 낸다.
 
+`preflight(model, url)` 은 변환 전에 엔진을 쓸 수 있는지(모델 파일, 서버 응답, API 키) 본다. GUI 는 변환을 누를 때 작업 스레드에서 부르고, 쓸 수 없으면 변환하지 않고 옵션 카드에 까닭을 보인다. CLI 는 부르지 않고 변환 뒤 경고만 낸다.
+
 `N2MD_LLM_STATS=1` 이면 `llm-stats sent=N kept=K` 를 stderr 로 찍는다(비교·측정용).
 
 ### 내장 엔진 (`embedded.rs`, 기능 `embedded-llm`)

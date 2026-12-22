@@ -313,6 +313,8 @@ enum Msg {
     Dl(f32, String),
     /// 모델 받기 끝 (성공하면 경로)
     DlDone(Result<String, String>),
+    /// 다듬기 준비 확인 끝 (폴더 일괄인지, 쓸 수 없으면 까닭)
+    LlmChecked(bool, Option<String>),
 }
 
 fn apply(ui: &AppWindow, m: Msg) {
@@ -323,12 +325,25 @@ fn apply(ui: &AppWindow, m: Msg) {
             ui.set_dl_value(v);
             ui.set_dl_text(t.into());
         }
+        Msg::LlmChecked(folder, problem) => {
+            ui.set_converting(false);
+            match problem {
+                None if folder => run_folder(ui, Poster(ui.as_weak()), true),
+                None => run_single(ui, Poster(ui.as_weak()), true),
+                Some(e) => {
+                    log(ui, &format!("변환 보류 - LLM 다듬기를 쓸 수 없음: {e}"));
+                    ui.set_llm_notice(e.into());
+                    set_status(ui, "LLM 다듬기를 쓸 수 없어 변환을 시작하지 않음", ST_WARN);
+                }
+            }
+        }
         Msg::DlDone(r) => {
             ui.set_dl_state(0);
             match r {
                 Ok(p) => {
                     log(ui, &format!("모델 받기 완료: {p}"));
                     ui.set_gguf_found(p.into());
+                    ui.set_llm_notice("".into());
                     set_status(ui, "모델 받기 완료", ST_OK);
                 }
                 Err(e) => {
@@ -342,7 +357,11 @@ fn apply(ui: &AppWindow, m: Msg) {
         Msg::FileDone(p, name) => {
             update_row(&s.single, &p, |r| {
                 r.status = ROW_DONE;
-                r.badge = format!("✓ {}", if name.is_empty() { "완료" } else { &name }).into();
+                r.badge = if name.is_empty() {
+                    "완료".into()
+                } else {
+                    name.into()
+                };
             });
             refresh_counts(ui);
         }
@@ -353,16 +372,16 @@ fn apply(ui: &AppWindow, m: Msg) {
                 err.clone()
             };
             r.status = ROW_ERROR;
-            r.badge = format!("✗ {short}").into();
+            r.badge = short.into();
         }),
         Msg::FolderDone(p, ok, total) => {
             update_row(&s.folder, &p, |r| {
                 if ok == total {
                     r.status = ROW_DONE;
-                    r.badge = format!("✓ {ok}/{total} 성공").into();
+                    r.badge = format!("{ok}/{total} 성공").into();
                 } else {
                     r.status = ROW_PARTIAL;
-                    r.badge = format!("⚠ {ok}/{total} 성공").into();
+                    r.badge = format!("{ok}/{total} 성공").into();
                 }
             });
             refresh_counts(ui);
@@ -434,6 +453,10 @@ fn settings_path() -> Option<PathBuf> {
 
 fn load_settings(ui: &AppWindow) {
     ui.set_embedded_available(cfg!(feature = "embedded-llm"));
+    // 기본 엔진은 내장 엔진(화면 초깃값 2). 내장 엔진이 없는 빌드만 로컬 서버로 둔다
+    if !cfg!(feature = "embedded-llm") {
+        ui.set_llm_backend(0);
+    }
     if cfg!(feature = "embedded-llm")
         && let Some(p) = n2md_core::convert::embedded::find_model("embedded")
     {
@@ -451,9 +474,16 @@ fn load_settings(ui: &AppWindow) {
         ui.set_llm_enabled(b);
     }
     if let Some(b) = llm["backend"].as_str() {
+        // 0.2.0 은 쓰지 않아도 기본값 "local" 을 저장했다. 다듬기를 켠 적 없고
+        // 서버 설정이 그때 기본값 그대로면 고른 것이 아니므로 새 기본값을 쓴다.
+        let old_default = b == "local"
+            && llm["enabled"].as_bool() == Some(false)
+            && llm["url"].as_str() == Some("http://localhost:11434/v1")
+            && llm["model"].as_str() == Some("gemma4:e2b");
         ui.set_llm_backend(match b {
             "gemini" => 1,
             "embedded" if cfg!(feature = "embedded-llm") => 2,
+            _ if old_default && cfg!(feature = "embedded-llm") => 2,
             _ => 0,
         });
     }
@@ -497,53 +527,100 @@ fn save_settings(ui: &AppWindow) {
     }
 }
 
-/// 화면 설정으로 변환 옵션을 만들고, 다듬기를 켰으면 로그에 남긴다.
-fn llm_options(ui: &AppWindow) -> ConvertOptions {
-    save_settings(ui);
+/// 화면에서 고른 엔진의 모델 이름과 서버 주소. 다듬기를 껐으면 None.
+fn llm_target(ui: &AppWindow) -> Option<(String, Option<String>)> {
     if !ui.get_llm_enabled() {
-        return ConvertOptions::default();
+        return None;
     }
-    let gemini = ui.get_llm_backend() == 1;
-    if ui.get_llm_backend() == 2 {
-        let g = ui.get_llm_gguf().trim().to_string();
-        let shown = if g.is_empty() {
-            ui.get_gguf_found().to_string()
-        } else {
-            g.clone()
-        };
-        log(ui, &format!("LLM 다듬기: 내장 엔진 ({shown})"));
-        return ConvertOptions {
-            model: Some(if g.is_empty() { "embedded".into() } else { g }),
-            llm_url: None,
-            warnings: Some(Default::default()),
-        };
-    }
-    let model = if gemini {
-        let m = ui.get_gemini_model().trim().to_string();
-        if m.to_ascii_lowercase().starts_with("gemini") {
-            m
-        } else {
-            "gemini-2.5-flash".to_string()
-        }
-    } else {
-        let m = ui.get_llm_model().trim().to_string();
-        if m.is_empty() { "local".to_string() } else { m }
+    let or = |t: SharedString, default: &str| {
+        let t = t.trim();
+        if t.is_empty() { default } else { t }.to_string()
     };
-    let url = ui.get_llm_url().trim().to_string();
-    if gemini {
-        log(ui, &format!("LLM 다듬기: Gemini ({model})"));
-        if !ui.get_gemini_key_ok() {
-            log(
-                ui,
-                "  주의: GEMINI_API_KEY 환경변수가 없어 다듬기 없이 원문을 저장한다",
-            );
+    Some(match ui.get_llm_backend() {
+        2 => (or(ui.get_llm_gguf(), "embedded"), None),
+        1 => {
+            let m = or(ui.get_gemini_model(), "gemini-2.5-flash");
+            let ok = m.to_ascii_lowercase().starts_with("gemini");
+            (if ok { m } else { "gemini-2.5-flash".into() }, None)
         }
+        _ => {
+            let url = ui.get_llm_url().trim().to_string();
+            (
+                or(ui.get_llm_model(), "local"),
+                (!url.is_empty()).then_some(url),
+            )
+        }
+    })
+}
+
+fn has_pending(m: &VecModel<Item>) -> bool {
+    m.iter().any(|r| r.status == ROW_PENDING)
+}
+
+fn start_single(ui: &AppWindow, p: Poster) {
+    if has_pending(&st().single) {
+        check_then_run(ui, p, false);
     } else {
-        log(ui, &format!("LLM 다듬기: 로컬 {url} ({model})"));
+        run_single(ui, p, true);
     }
+}
+
+fn start_folder(ui: &AppWindow, p: Poster) {
+    if has_pending(&st().folder) && !selected_exts().is_empty() {
+        check_then_run(ui, p, true);
+    } else {
+        run_folder(ui, p, true);
+    }
+}
+
+/// 다듬기를 켰으면 엔진을 쓸 수 있는지 먼저 확인하고 변환을 시작한다.
+/// 서버 확인은 몇 초 걸릴 수 있어 작업 스레드에서 한다. 결과는 `Msg::LlmChecked` 로 온다.
+fn check_then_run(ui: &AppWindow, p: Poster, folder: bool) {
+    if ui.get_converting() {
+        return;
+    }
+    ui.set_llm_notice("".into());
+    let Some((model, url)) = llm_target(ui) else {
+        if folder {
+            run_folder(ui, p, true);
+        } else {
+            run_single(ui, p, true);
+        }
+        return;
+    };
+    ui.set_converting(true);
+    set_status(ui, "LLM 다듬기 준비 확인 중...", ST_BUSY);
+    std::thread::spawn(move || {
+        let problem = n2md_core::convert::llm::preflight(&model, url.as_deref());
+        p.send(Msg::LlmChecked(folder, problem));
+    });
+}
+
+/// 화면 설정으로 변환 옵션을 만들고, 다듬기를 켰으면 로그에 남긴다.
+/// `polish` 가 거짓이면 이번 변환만 다듬지 않는다.
+fn llm_options(ui: &AppWindow, polish: bool) -> ConvertOptions {
+    save_settings(ui);
+    let Some((model, llm_url)) = llm_target(ui).filter(|_| polish) else {
+        return ConvertOptions::default();
+    };
+    let shown = match ui.get_llm_backend() {
+        2 => {
+            // 앱을 켠 뒤에 받은 모델도 보이게 다시 찾는다
+            let found = n2md_core::convert::embedded::find_model(&model)
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if model == "embedded" {
+                ui.set_gguf_found(found.as_str().into());
+            }
+            format!("내장 엔진 ({found})")
+        }
+        1 => format!("Gemini ({model})"),
+        _ => format!("로컬 {} ({model})", llm_url.as_deref().unwrap_or("")),
+    };
+    log(ui, &format!("LLM 다듬기: {shown}"));
     ConvertOptions {
         model: Some(model),
-        llm_url: (!gemini && !url.is_empty()).then_some(url),
+        llm_url,
         warnings: Some(Default::default()),
     }
 }
@@ -647,7 +724,7 @@ fn open_url(url: &str) {
     let _ = r;
 }
 
-fn start_single(ui: &AppWindow, p: Poster) {
+fn run_single(ui: &AppWindow, p: Poster, polish: bool) {
     if ui.get_converting() {
         return;
     }
@@ -668,7 +745,7 @@ fn start_single(ui: &AppWindow, p: Poster) {
         return;
     }
     let output = ui.get_single_output().to_string();
-    let opts = llm_options(ui);
+    let opts = llm_options(ui, polish);
     ui.set_converting(true);
     ui.set_progress(0.0);
     std::thread::spawn(move || {
@@ -697,12 +774,12 @@ fn start_single(ui: &AppWindow, p: Poster) {
                 match convert_file(&input, &out_dir, None, false, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("  ✓ {out}")));
+                        p.send(Msg::Log(format!("  저장: {out}")));
                         drain_warnings(&opts, &p, "    ");
                         p.send(Msg::FileDone(path.clone(), out));
                     }
                     Err(e) => {
-                        p.send(Msg::Log(format!("  ✗ {name}: {e}")));
+                        p.send(Msg::Log(format!("  실패: {name}: {e}")));
                         p.send(Msg::FileError(path.clone(), e.to_string()));
                     }
                 }
@@ -724,7 +801,7 @@ fn start_single(ui: &AppWindow, p: Poster) {
     });
 }
 
-fn start_folder(ui: &AppWindow, p: Poster) {
+fn run_folder(ui: &AppWindow, p: Poster, polish: bool) {
     if ui.get_converting() {
         return;
     }
@@ -751,7 +828,7 @@ fn start_folder(ui: &AppWindow, p: Poster) {
     }
     let output = ui.get_folder_output().to_string();
     let recursive = ui.get_include_subfolders();
-    let opts = llm_options(ui);
+    let opts = llm_options(ui, polish);
     ui.set_converting(true);
     ui.set_progress(0.0);
     std::thread::spawn(move || {
@@ -794,10 +871,10 @@ fn start_folder(ui: &AppWindow, p: Poster) {
                 match convert_file(f, &out_dir, Some(&dir), recursive, &opts) {
                     Ok(out) => {
                         ok += 1;
-                        p.send(Msg::Log(format!("    ✓ {out}")));
+                        p.send(Msg::Log(format!("    저장: {out}")));
                         drain_warnings(&opts, &p, "      ");
                     }
-                    Err(e) => p.send(Msg::Log(format!("    ✗ {name}: {e}"))),
+                    Err(e) => p.send(Msg::Log(format!("    실패: {name}: {e}"))),
                 }
                 p.send(Msg::Progress((i + 1) as f32 / files.len() as f32));
             }
@@ -932,6 +1009,19 @@ fn main() -> Result<(), slint::PlatformError> {
     // 변환·로그
     let (w, p) = (ui.as_weak(), poster.clone());
     ui.on_start_single(move || start_single(&w.unwrap(), p.clone()));
+    let (w, p) = (ui.as_weak(), poster.clone());
+    ui.on_start_raw(move || {
+        let ui = w.unwrap();
+        if ui.get_converting() {
+            return;
+        }
+        ui.set_llm_notice("".into());
+        if ui.get_page() == 1 {
+            run_folder(&ui, p.clone(), false);
+        } else {
+            run_single(&ui, p.clone(), false);
+        }
+    });
     let (w, p) = (ui.as_weak(), poster.clone());
     ui.on_start_folder(move || start_folder(&w.unwrap(), p.clone()));
     let w = ui.as_weak();
