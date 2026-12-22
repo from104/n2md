@@ -74,10 +74,10 @@ XDG_CONFIG_HOME=/tmp/n2md-cfg XDG_DATA_HOME=/tmp/n2md-dl HOME=/tmp/n2md-dl \
 | `N2MD_AUTOSTART=model-ask\|model-get` | 모델 받기 확인 화면 띄우기, 바로 받기 |
 | `N2MD_LOG=1` | 로그 서랍을 연 채로 시작 |
 | `N2MD_EXTS=1` | 확장자 고르기 팝업을 연 채로 시작 |
-| `N2MD_DEBUG=1` | 끌어 놓기 이벤트를 stderr 로 출력 |
+| `N2MD_DEBUG=1` | 끌어 놓기 이벤트와 결과 열기 경로를 stderr 로 출력 |
 | `XDG_CONFIG_HOME` | 설정 파일 위치를 옮겨 실제 설정을 건드리지 않음 |
 
-Xwayland 창은 `xdotool` 로 마우스를 옮길 수 없는 경우가 있어 클릭 대신 위 변수로 상태를 만든다. 화면은 `import -window <창 id>` 로 찍는다.
+Xwayland 창은 `xdotool` 로 마우스를 옮길 수 없는 경우가 있어 클릭 대신 위 변수로 상태를 만든다. 화면은 `import -window <창 id>` 로 찍는다. Xvfb 에서는 `xdotool` 클릭이 동작한다. 결과 열기는 `PATH` 앞에 인자만 기록하는 가짜 `xdg-open` 을 두고 시험한다.
 
 ## Python 판 테스트 (레거시)
 

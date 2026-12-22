@@ -22,7 +22,7 @@ pub trait Converter: Send + Sync {
 ```
 
 - `get_converter(ext)`: 소문자 확장자(`.pdf` 등)를 정적 변환기에 잇는다. URL 은 `is_url` 로 가려 HTML 변환기로 보낸다.
-- `convert_file(input, output_dir, base_input_dir, keep_tree, opts)`: 변환하고 `<이름>.md` 로 저장한다. 폴더 일괄 변환은 `base_input_dir`·`keep_tree` 로 하위 폴더 구조를 따라 저장한다. 같은 이름이 있으면 `unique_path` 가 `<이름> (1).md` 를 고른다(GUI 경로). CLI 는 출력 파일을 그대로 쓴다.
+- `convert_file(input, output_dir, base_input_dir, keep_tree, opts)`: 변환하고 `<이름>.md` 로 저장한 뒤 저장한 경로를 돌려준다. 폴더 일괄 변환은 `base_input_dir`·`keep_tree` 로 하위 폴더 구조를 따라 저장한다. 같은 이름이 있으면 `unique_path` 가 `<이름> (1).md` 를 고른다(GUI 경로). CLI 는 출력 파일을 그대로 쓴다.
 - `collect_files(dir, exts, recursive)`: 폴더 일괄 변환용 파일 목록. 확장자 비교는 대소문자를 가리지 않는다.
 - `SUPPORTED_EXTENSIONS`: GUI 확장자 목록. `.txt`·`.tiff`·`.bmp` 는 CLI 에서만 변환한다.
 - `ConvertOptions { model, llm_url, warnings }`: `model` 이 있으면 변환 뒤 다듬는다. `warnings` 를 주면 경고를 거기에 모으고(GUI 로그), 없으면 stderr 로 낸다(CLI).
