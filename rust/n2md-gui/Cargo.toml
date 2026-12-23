@@ -11,13 +11,16 @@ path = "src/main.rs"
 
 [features]
 embedded-llm = ["n2md-core/embedded-llm"]
-embedded-llm-vulkan = ["n2md-core/embedded-llm-vulkan"]
+embedded-llm-vulkan = ["embedded-llm", "n2md-core/embedded-llm-vulkan"]
 
 [dependencies]
 n2md-core.workspace = true
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
 rfd = "0.17"
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

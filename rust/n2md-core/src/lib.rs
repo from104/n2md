@@ -140,7 +140,7 @@ pub fn convert_file(
     base_input_dir: Option<&Path>,
     keep_tree: bool,
     opts: &ConvertOptions,
-) -> Result<String> {
+) -> Result<PathBuf> {
     let ext = extension_of(input);
     let conv = get_converter(&ext).ok_or_else(|| Error(format!("지원하지 않는 확장자: {ext}")))?;
     let markdown = conv.convert(&input.to_string_lossy(), opts)?;
@@ -158,10 +158,7 @@ pub fn convert_file(
         .unwrap_or_default();
     let target = unique_path(&target_dir.join(format!("{stem}.md")));
     fs::write(&target, markdown)?;
-    Ok(target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default())
+    Ok(target)
 }
 
 /// 폴더에서 `exts` 확장자 파일을 모은다. `recursive` 이면 하위 폴더까지. 결과는 경로순 정렬.

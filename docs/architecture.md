@@ -22,7 +22,7 @@ pub trait Converter: Send + Sync {
 ```
 
 - `get_converter(ext)`: 소문자 확장자(`.pdf` 등)를 정적 변환기에 잇는다. URL 은 `is_url` 로 가려 HTML 변환기로 보낸다.
-- `convert_file(input, output_dir, base_input_dir, keep_tree, opts)`: 변환하고 `<이름>.md` 로 저장한다. 폴더 일괄 변환은 `base_input_dir`·`keep_tree` 로 하위 폴더 구조를 따라 저장한다. 같은 이름이 있으면 `unique_path` 가 `<이름> (1).md` 를 고른다(GUI 경로). CLI 는 출력 파일을 그대로 쓴다.
+- `convert_file(input, output_dir, base_input_dir, keep_tree, opts)`: 변환하고 `<이름>.md` 로 저장한 뒤 저장한 경로를 돌려준다. 폴더 일괄 변환은 `base_input_dir`·`keep_tree` 로 하위 폴더 구조를 따라 저장한다. 같은 이름이 있으면 `unique_path` 가 `<이름> (1).md` 를 고른다(GUI 경로). CLI 는 출력 파일을 그대로 쓴다.
 - `collect_files(dir, exts, recursive)`: 폴더 일괄 변환용 파일 목록. 확장자 비교는 대소문자를 가리지 않는다.
 - `SUPPORTED_EXTENSIONS`: GUI 확장자 목록. `.txt`·`.tiff`·`.bmp` 는 CLI 에서만 변환한다.
 - `ConvertOptions { model, llm_url, warnings }`: `model` 이 있으면 변환 뒤 다듬는다. `warnings` 를 주면 경고를 거기에 모으고(GUI 로그), 없으면 stderr 로 낸다(CLI).
@@ -59,10 +59,12 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 로컬 서버와 내장 엔진은 `polish_chunks` 를 함께 쓴다.
 
 1. 그림 데이터 URL(`](data:...)`)을 `](n2md-img-N)` 로 바꿔 둔다.
-2. 문서를 `N2MD_LLM_CHUNK`(2500자) 안팎으로 나눈다. 코드 울타리 안에서는 자르지 않는다. 표 줄(`|` 로 시작)과 그림이 있는 덩어리는 보내지 않고 그대로 둔다.
-3. 조각마다 엄격한 시스템 지시(서식만 고치고 낱말은 그대로, 제목 추가 금지)와 온도 0 으로 부른다. 생각 모드는 `reasoning_effort: none`, `chat_template_kwargs.enable_thinking: false` 로 끄고 서버가 400 을 주면 빼고 다시 보낸다.
-4. 결과의 낱말 모음(`<br>` 제외)이 원문과 같고 링크가 모두 남아 있을 때만 받아들인다. 아니면 원문 조각을 쓰고 경고 수를 센다.
+2. 문서를 `N2MD_LLM_CHUNK`(2500자) 안팎으로 나눈다. 코드 울타리 안에서는 자르지 않는다. 표 줄(`|` 로 시작)과 그림이 있는 덩어리는 보내지 않고 `[n2md-block-N]` 자리표만 남겨 앞뒤 글이 이어지게 한다.
+3. 조각마다 시스템 지시(조각 전체의 앞뒤 맥락을 보고 제목·목록·문단을 정리하되 낱말은 그대로, 없는 제목 추가 금지)와 온도 0 으로 부른다. 생각 모드는 `reasoning_effort: none`, `chat_template_kwargs.enable_thinking: false` 로 끄고 서버가 400 을 주면 빼고 다시 보낸다.
+4. 지어 넣은 제목 줄은 뺀다. 결과의 낱말(`<br>` 제외)이 원문과 같은 순서로 같고 링크가 모두 남아 있을 때만 받아들인다. 표·그림은 앞선 낱말 수로 자리를 찾아 되돌린다. 아니면 원문 조각을 쓰고 경고 수를 센다.
 5. 첫 조각부터 실패하면(서버 없음 등) 원문을 돌려주고 경고를 낸다.
+
+`preflight(model, url)` 은 변환 전에 엔진을 쓸 수 있는지(모델 파일, 서버 응답, API 키) 본다. GUI 는 변환을 누를 때 작업 스레드에서 부르고, 쓸 수 없으면 변환하지 않고 옵션 카드에 까닭을 보인다. CLI 는 부르지 않고 변환 뒤 경고만 낸다.
 
 `N2MD_LLM_STATS=1` 이면 `llm-stats sent=N kept=K` 를 stderr 로 찍는다(비교·측정용).
 
@@ -87,6 +89,7 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 
 - `ui/app.slint`: 머리줄(앱 아이콘, 단일 파일·폴더 일괄 세그먼트, 테마·정보 단추), `FileArea`(빈 목록은 끌어 놓기 영역), `OptionsCard`(저장 위치·LLM 다듬기·확장자·하위 폴더 설정 행, LLM 을 켜면 엔진 설정 행이 펼쳐진다), 아래 동작줄, 로그 서랍, 확장자 고르기 팝업. 색·모서리는 `Theme` 전역(UNIM 디자인 토큰), 규칙은 `docs/design/system/README.md`.
 - `src/main.rs`: 목록 모델(`VecModel`)을 스레드 지역 `State` 에 두고 작업 스레드는 `Poster` 로 `Msg` 를 보내 `slint::invoke_from_event_loop` 에서 화면을 고친다. 변환·모델 받기 모두 이 방식이다.
+- 변환 대상: `Scope`(`Auto` 대기 항목, 없으면 전체 · `All` 전체 · `One` 한 줄). 다듬기 엔진이 없어 보류한 대상은 `State.held` 에 두고 "다듬지 않고 변환"이 이어받는다.
 - 설정: `settings.json` 에 LLM 카드 값만 저장한다. API 키는 저장하지 않는다.
 - 끌어 놓기: `slint::winit_030::WinitWindowAccessor::on_winit_window_event` 로 winit `DroppedFile` 을 받는다. winit 0.30 은 Wayland 끌어 놓기가 없어 Linux Wayland 세션에서는 시작할 때 `WAYLAND_DISPLAY` 를 지워 Xwayland 로 띄운다.
 - 창 아이콘은 `rust/packaging/n2md.png` 를 바이너리에 넣는다.
