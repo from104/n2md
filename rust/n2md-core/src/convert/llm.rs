@@ -96,12 +96,18 @@ fn agent(timeout_secs: u64) -> ureq::Agent {
         .into()
 }
 
-/// 로컬 소형 모델용 지시. 내용을 바꾸지 말고 서식만 고치게 한다.
-/// Gemma 4 E2B 실측: Python 판 지시문을 쓰면 제목을 지어 넣거나 줄을 빼고 문장을 고쳤다.
-pub(crate) const LOCAL_SYSTEM: &str = "You clean up Markdown produced by a document converter. Fix only Markdown formatting: \
-broken tables, list markers, heading levels, stray whitespace, broken line wraps. Do NOT add, remove, summarize, \
-translate or reword any text. Keep every word, number and line of the original, in the same order. \
-Do not add headings. Output only the Markdown, without code fences or comments.";
+/// 로컬 소형 모델용 지시. 앞뒤 맥락을 보고 서식을 정리하되 낱말은 그대로 두게 한다.
+/// Gemma 4 E2B 실측: 이웃 조각을 따로 붙여 보내면 그 내용까지 옮겨 써서 원문으로 되돌린 조각이 늘었다.
+/// 그래서 맥락은 한 조각 안에서만 보게 한다.
+pub(crate) const LOCAL_SYSTEM: &str = r#"You format Markdown produced by a document converter so that it is pleasant to read. Read the whole text first and use the surrounding context to decide what each line is, then format it:
+- Mark an existing line that works as a section title as a heading. Use one outline for the whole text: the document title is #, parts such as "Ⅰ." or "제1장" are ##, numbered sections such as "1." below them are ###. Titles of the same kind always get the same level. Do not turn body text or list items into headings.
+- Turn a run of parallel short items into a list with "- ", and indent sub-items under their parent.
+- Join lines of one sentence that were broken in the middle. Separate paragraphs, headings and lists with one blank line.
+- Keep a full-sentence paragraph as a paragraph, not a list item.
+- A line such as [n2md-block-0] stands for a table or picture. Keep it on its own line, unchanged and in place.
+- The text may start in the middle of a document. Then begin with its first line; do not make up a title.
+- Leave text that already looks fine as it is.
+Change formatting only. Do NOT add, remove, summarize, translate or reword any text. Keep every word and number in the same order. Copy numbering exactly: keep "Ⅰ.", "Ⅱ.", "①" and "1." as they are, never "I." or "II.". Never invent a heading or label that is not in the text. Output only the Markdown, without code fences or comments."#;
 
 /// 한 번에 보내는 글자 수 기본값. 한글 Markdown 은 Gemma 토큰 하나에 약 1.5자이고
 /// 답도 같은 길이라, 2500자면 문맥 4096 토큰(Ollama 기본)에도 들어간다.
@@ -133,7 +139,8 @@ pub(crate) fn chunk_budget() -> usize {
 }
 
 /// 문서를 조각으로 나눠 `f` 로 다듬고 안전장치를 건다 (로컬 서버·내장 엔진 공통).
-/// 표·그림 조각은 보내지 않는다. 낱말이 바뀌거나 링크가 빠진 조각은 원문을 쓴다.
+/// 표·그림 덩어리는 자리표로 바꿔 보내고 제자리에 되돌린다. 낱말이나 그 순서가 바뀌거나
+/// 링크가 빠진 조각은 원문을 쓴다.
 /// `N2MD_LLM_STATS=1` 이면 보낸 조각·되돌린 조각 수를 stderr 로 낸다(실측용).
 pub(crate) fn polish_chunks(
     md: &str,
@@ -141,28 +148,35 @@ pub(crate) fn polish_chunks(
     mut f: impl FnMut(&str) -> Result<String, String>,
 ) -> (String, Option<String>) {
     let (body, images) = stash_images(md);
+    let (body, blocks) = stash_blocks(&body);
     let chunks = split_chunks(&body, chunk_budget());
     let mut out = Vec::with_capacity(chunks.len());
     let (mut sent, mut kept) = (0usize, 0usize);
-    for (c, is_table) in &chunks {
-        if *is_table || c.trim().is_empty() {
-            out.push(c.clone());
+    for c in &chunks {
+        let text = without_blocks(c);
+        let original = || restore_blocks(c, c, &blocks).unwrap_or_else(|| c.clone());
+        // 자리표뿐인 조각은 다듬을 글이 없다
+        if text.trim().is_empty() {
+            out.push(original());
             continue;
         }
         sent += 1;
-        match f(c) {
-            Ok(t) if same_words(c, &t) && same_links(c, &t) => out.push(t),
-            Ok(_) => {
-                kept += 1;
-                out.push(c.clone());
+        let polished = match f(c) {
+            Ok(t) => {
+                let t = drop_invented_headings(&text, &without_blocks(&t));
+                let t = dedent_lists(&t);
+                (same_words(&text, &t) && same_links(&text, &t))
+                    .then(|| restore_blocks(&t, c, &blocks))
+                    .flatten()
             }
             // 첫 조각부터 실패하면 엔진·서버 문제로 보고 멈춘다
             Err(e) if sent == 1 => return (md.to_string(), Some(e)),
-            Err(_) => {
-                kept += 1;
-                out.push(c.clone());
-            }
-        }
+            Err(_) => None,
+        };
+        out.push(polished.unwrap_or_else(|| {
+            kept += 1;
+            original()
+        }));
     }
     if std::env::var_os("N2MD_LLM_STATS").is_some() {
         eprintln!("llm-stats sent={sent} kept={kept}");
@@ -247,20 +261,16 @@ impl LocalClient {
     }
 }
 
-/// 낱말(글자·숫자 덩어리)이 원문과 똑같이 남았는지 본다. 서식만 고쳤다면 낱말은 그대로다.
+/// 낱말(글자·숫자 덩어리)이 원문과 같은 순서로 똑같이 남았는지 본다. 서식만 고쳤다면 낱말은 그대로다.
 /// 실측에서 모델이 제목 줄을 지우거나 머리행을 지어 넣는 일이 있어 길이 비교로는 모자랐다.
 fn same_words(a: &str, b: &str) -> bool {
-    fn words(s: &str) -> std::collections::HashMap<&str, usize> {
-        let mut m = std::collections::HashMap::new();
-        for w in s.split(|c: char| !c.is_alphanumeric()) {
-            // <br> 은 서식이라 셈에서 뺀다
-            if !w.is_empty() && w != "br" {
-                *m.entry(w).or_insert(0) += 1;
-            }
-        }
-        m
-    }
-    words(a) == words(b)
+    words(a).eq(words(b))
+}
+
+fn words(s: &str) -> impl Iterator<Item = &str> {
+    // <br> 은 서식이라 셈에서 뺀다
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && *w != "br")
 }
 
 /// 원문의 링크 주소가 결과에 모두 남아 있는지 본다.
@@ -296,11 +306,8 @@ fn restore_images(md: &str, imgs: &[String]) -> String {
     s
 }
 
-/// 빈 줄 단위 덩어리를 budget 글자 안으로 모은다. 코드 울타리는 가르지 않는다.
-/// 표·그림 덩어리는 따로 떼어 `true` 로 표시하고 모델에 보내지 않는다
-/// (그림 줄은 모델이 지운다).
-/// (Gemma 4 E2B 실측: 복잡한 표에서 머리행을 지어 넣고 칸을 합치거나 숫자를 뺐다).
-fn split_chunks(md: &str, budget: usize) -> Vec<(String, bool)> {
+/// 빈 줄로 나뉜 덩어리. 코드 울타리는 가르지 않는다.
+fn split_blocks(md: &str) -> Vec<String> {
     let mut blocks: Vec<String> = Vec::new();
     let mut cur: Vec<&str> = Vec::new();
     let mut in_fence = false;
@@ -320,22 +327,149 @@ fn split_chunks(md: &str, budget: usize) -> Vec<(String, bool)> {
     if !cur.is_empty() {
         blocks.push(cur.join("\n"));
     }
-    let len = |s: &str| s.chars().count();
-    let mut chunks: Vec<(String, bool)> = Vec::new();
-    let mut acc = String::new();
-    for b in blocks {
-        if b.lines().any(|l| {
-            let t = l.trim_start();
-            t.starts_with('|') || t.contains("![")
-        }) {
-            if !acc.is_empty() {
-                chunks.push((std::mem::take(&mut acc), false));
+    blocks
+}
+
+/// 표·그림 덩어리를 `[n2md-block-0]` 자리표로 바꾼다. 모델은 표 앞뒤 글을 이어서 보게 된다.
+/// (Gemma 4 E2B 실측: 복잡한 표에서 머리행을 지어 넣고 칸을 합치거나 숫자를 뺐고, 그림 줄은 지웠다.)
+fn stash_blocks(md: &str) -> (String, Vec<String>) {
+    let mut stash = Vec::new();
+    let body: Vec<String> = split_blocks(md)
+        .into_iter()
+        .map(|b| {
+            let keep = b.lines().any(|l| {
+                let t = l.trim_start();
+                t.starts_with('|') || t.contains("![")
+            });
+            if keep {
+                stash.push(b);
+                format!("[n2md-block-{}]", stash.len() - 1)
+            } else {
+                b
             }
-            chunks.push((b, true));
+        })
+        .collect();
+    (body.join("\n\n"), stash)
+}
+
+/// 자리표만 있는 줄이면 그 번호. 모델이 붙인 목록·인용·강조 기호는 무시한다.
+fn block_index(line: &str) -> Option<usize> {
+    line.trim_matches(|c: char| !c.is_alphanumeric())
+        .strip_prefix("n2md-block-")?
+        .parse()
+        .ok()
+}
+
+/// 원문 조각에서 자리표가 있던 곳을 앞선 낱말 수로 찾아, 다듬은 글의 같은 곳에 원래 덩어리를 넣는다.
+/// 작은 모델은 자리표를 자주 빠뜨리므로 답에 남은 자리표는 믿지 않는다.
+/// 넣을 곳이 줄 가운데면 `None`.
+fn restore_blocks(md: &str, chunk: &str, blocks: &[String]) -> Option<String> {
+    let mut places = Vec::new();
+    let mut count = 0;
+    for line in chunk.lines() {
+        match block_index(line) {
+            Some(i) => places.push((count, blocks.get(i)?.as_str())),
+            None => count += words(line).count(),
+        }
+    }
+    let mut places = places.into_iter().peekable();
+    let mut out: Vec<&str> = Vec::new();
+    let (mut count, mut in_fence, mut after_block) = (0, false, false);
+    // 첫 줄 앞에도 넣을 수 있게 빈 줄 하나를 앞세운다
+    for line in std::iter::once("").chain(md.lines().filter(|l| block_index(l).is_none())) {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+        }
+        if after_block && !line.trim().is_empty() {
+            out.push("");
+        }
+        after_block = false;
+        count += words(line).count();
+        // 자리표를 빼면 그 앞뒤 빈 줄이 겹친다
+        let doubled = line.trim().is_empty() && out.last().is_some_and(|l| l.trim().is_empty());
+        if in_fence || !doubled {
+            out.push(line);
+        }
+        while let Some((_, b)) = places.next_if(|p| p.0 == count && !in_fence) {
+            if out.last().is_some_and(|l| !l.trim().is_empty()) {
+                out.push("");
+            }
+            out.push(b);
+            after_block = true;
+        }
+        if places.peek().is_some_and(|p| p.0 < count) {
+            return None;
+        }
+    }
+    places
+        .next()
+        .is_none()
+        .then(|| out.join("\n").trim_matches('\n').to_string())
+}
+
+/// 모델이 지어 넣은 제목 줄을 뺀다. 원문의 다음 낱말과 이어지지 않는 제목 줄만 해당한다.
+fn drop_invented_headings(original: &str, md: &str) -> String {
+    let want: Vec<&str> = words(original).collect();
+    let mut at = 0;
+    let mut out = Vec::new();
+    for line in md.lines() {
+        let have: Vec<&str> = words(line).collect();
+        if line.starts_with('#') && !want[at.min(want.len())..].starts_with(&have) {
             continue;
         }
+        at += have.len();
+        out.push(line);
+    }
+    out.join("\n")
+}
+
+/// 목록 항목이 아닌 줄 바로 아래에서 들여 쓴 목록을 왼쪽으로 당긴다.
+/// 네 칸 들여 쓴 `- ` 는 문단의 이어진 줄로 읽혀 목록이 되지 않는다.
+fn dedent_lists(md: &str) -> String {
+    let is_item = |t: &str| {
+        let rest = t.trim_start_matches(|c: char| c.is_ascii_digit());
+        t.starts_with("- ")
+            || t.starts_with("* ")
+            || (rest.len() < t.len() && (rest.starts_with(". ") || rest.starts_with(") ")))
+    };
+    let mut out = Vec::new();
+    let (mut shift, mut in_fence, mut under_list) = (0, false, false);
+    for line in md.lines() {
+        let t = line.trim_start_matches(' ');
+        let indent = line.len() - t.len();
+        let fence = t.starts_with("```");
+        if in_fence || fence || t.is_empty() {
+            in_fence ^= fence;
+            out.push(line);
+            continue;
+        }
+        if indent == 0 {
+            shift = 0;
+            under_list = is_item(t);
+        } else if shift == 0 && !under_list && is_item(t) {
+            shift = indent;
+        }
+        out.push(&line[shift.min(indent)..]);
+    }
+    out.join("\n")
+}
+
+/// 자리표 줄을 뺀 글
+fn without_blocks(md: &str) -> String {
+    md.lines()
+        .filter(|l| block_index(l).is_none())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 빈 줄 단위 덩어리를 budget 글자 안으로 모은다.
+fn split_chunks(md: &str, budget: usize) -> Vec<String> {
+    let len = |s: &str| s.chars().count();
+    let mut chunks: Vec<String> = Vec::new();
+    let mut acc = String::new();
+    for b in split_blocks(md) {
         if !acc.is_empty() && len(&acc) + len(&b) + 2 > budget {
-            chunks.push((std::mem::take(&mut acc), false));
+            chunks.push(std::mem::take(&mut acc));
         }
         if !acc.is_empty() {
             acc.push_str("\n\n");
@@ -343,7 +477,7 @@ fn split_chunks(md: &str, budget: usize) -> Vec<(String, bool)> {
         acc.push_str(&b);
     }
     if !acc.is_empty() {
-        chunks.push((acc, false));
+        chunks.push(acc);
     }
     chunks
 }
@@ -478,15 +612,69 @@ mod tests {
     }
 
     #[test]
-    fn chunks_skip_tables_and_keep_order() {
-        let md = "# 제목\n\n문단 하나\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n둘\n\n셋";
-        let c = super::split_chunks(md, 12);
-        let tables: Vec<_> = c.iter().filter(|x| x.1).collect();
-        assert_eq!(tables.len(), 1);
-        assert!(tables[0].0.starts_with("| a | b |"));
-        let joined: Vec<_> = c.iter().map(|x| x.0.as_str()).collect();
-        assert_eq!(joined.join("\n\n"), md);
+    fn chunks_keep_order() {
+        let md = "# 제목\n\n문단 하나\n\n둘\n\n셋";
+        assert_eq!(super::split_chunks(md, 12).join("\n\n"), md);
+        assert!(super::split_chunks(md, 12).len() > 1);
         assert_eq!(super::split_chunks("가\n\n나", 10_000).len(), 1);
+    }
+
+    const WITH_TABLE: &str =
+        "제목\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n가\n나\n\n![그림](x.png)";
+
+    /// 모델이 자리표를 지워도 표와 그림은 제자리에 돌아온다
+    #[test]
+    fn blocks_return_to_place() {
+        let want = "# 제목\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n- 가\n- 나\n\n![그림](x.png)";
+        for answer in [
+            "# 제목\n\n- 가\n- 나",
+            "# 제목\n\n- 가\n- 나\n\n[n2md-block-0]\n\n[n2md-block-1]",
+        ] {
+            let (t, w) = super::polish_chunks(WITH_TABLE, "시험", |c| {
+                assert!(!c.contains('|') && c.contains("[n2md-block-0]"));
+                Ok(answer.into())
+            });
+            assert_eq!(t, want);
+            assert!(w.is_none());
+        }
+    }
+
+    /// 낱말 순서가 바뀌거나 표 자리가 줄 가운데가 되면 원문을 쓴다
+    #[test]
+    fn unsafe_answers_keep_original() {
+        for answer in ["# 제목\n\n- 나\n- 가", "제목 가 나"] {
+            let (t, w) = super::polish_chunks(WITH_TABLE, "시험", |_| Ok(answer.into()));
+            assert_eq!(t, WITH_TABLE);
+            assert!(w.is_some());
+        }
+    }
+
+    #[test]
+    fn invented_heading_is_dropped() {
+        let (t, w) =
+            super::polish_chunks("가\n나", "시험", |_| Ok("# 요약\n\n- 가\n- 나".into()));
+        assert_eq!(t.trim(), "- 가\n- 나");
+        assert!(w.is_none());
+    }
+
+    #[test]
+    fn list_under_paragraph_is_dedented() {
+        let f = super::dedent_lists;
+        assert_eq!(
+            f("준비물\n    - 가\n        - 나\n    - 다"),
+            "준비물\n- 가\n    - 나\n- 다"
+        );
+        let nested = "1. 모집\n    - 가\n    - 나";
+        assert_eq!(f(nested), nested);
+        let code = "글\n```\n    - 가\n```";
+        assert_eq!(f(code), code);
+    }
+
+    #[test]
+    fn table_after_code_stays_outside_fence() {
+        let md = "```\nlet x\n```\n\n| a |\n| --- |";
+        let (t, _) = super::polish_chunks(md, "시험", |c| Ok(c.into()));
+        assert_eq!(t, md);
     }
 
     #[test]
@@ -495,6 +683,7 @@ mod tests {
         assert!(super::same_words("1. 첫째\n둘째", "1. 첫째\n* 둘째"));
         assert!(!super::same_words("Test Document\n\n본문", "본문"));
         assert!(!super::same_words("본문", "## 요약\n본문"));
+        assert!(!super::same_words("가 나", "나 가"));
     }
 
     #[test]
