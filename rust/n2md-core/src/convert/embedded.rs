@@ -2,7 +2,7 @@
 //!
 //! `--model embedded` 면 `N2MD_LLM_GGUF` 나 알려진 폴더에서 모델을 찾고,
 //! `--model <경로>.gguf` 면 그 파일을 쓴다. 모델은 다듬는 동안만 올리고 끝나면 내린다.
-//! 환경변수: `N2MD_LLM_THREADS`(CPU 스레드, 기본 논리 코어의 절반·최대 8), `N2MD_LLM_GPU_LAYERS`(GPU 에 올릴 층, 기본 Vulkan 판 전부·그 밖 0).
+//! 환경변수: `N2MD_LLM_THREADS`(CPU 스레드, 기본 논리 코어의 절반·최대 8), `N2MD_LLM_GPU_LAYERS`(GPU 에 올릴 층, 기본 Vulkan 판 전부·그 밖 0, 내장 그래픽뿐이면 0).
 
 use std::path::{Path, PathBuf};
 
@@ -96,6 +96,13 @@ pub fn polish(md: &str, spec: &str) -> (String, Option<String>) {
     }
 }
 
+/// 찾은 GPU 가 모두 내장 그래픽이면 CPU 로 돌린다. `integrated` 는 GPU 마다 내장 여부.
+/// UHD 630 + i3-10100 실측: 같은 글에 내장 그래픽 120초, CPU 82초.
+#[cfg(any(feature = "embedded-llm", test))]
+fn cpu_is_better(integrated: &[bool]) -> bool {
+    !integrated.is_empty() && integrated.iter().all(|&i| i)
+}
+
 #[cfg(feature = "embedded-llm")]
 mod engine {
     use std::num::NonZeroU32;
@@ -108,6 +115,7 @@ mod engine {
     use llama_cpp_2::model::params::LlamaModelParams;
     use llama_cpp_2::model::{LlamaChatMessage, LlamaModel};
     use llama_cpp_2::sampling::LlamaSampler;
+    use llama_cpp_2::{LlamaBackendDeviceType, list_llama_ggml_backend_devices};
 
     const N_CTX: u32 = 8192;
 
@@ -127,6 +135,27 @@ mod engine {
         std::env::var(k).ok().and_then(|v| v.trim().parse().ok())
     }
 
+    fn default_gpu_layers() -> u32 {
+        if !cfg!(feature = "embedded-llm-vulkan") {
+            return 0;
+        }
+        let integrated: Vec<bool> = list_llama_ggml_backend_devices()
+            .iter()
+            .filter(|d| {
+                !matches!(
+                    d.device_type,
+                    LlamaBackendDeviceType::Cpu | LlamaBackendDeviceType::Accelerator
+                )
+            })
+            .map(|d| matches!(d.device_type, LlamaBackendDeviceType::IntegratedGpu))
+            .collect();
+        if super::cpu_is_better(&integrated) {
+            0
+        } else {
+            999
+        }
+    }
+
     pub struct Engine {
         model: LlamaModel,
         threads: i32,
@@ -135,13 +164,10 @@ mod engine {
     impl Engine {
         pub fn load(path: &Path) -> Result<Self, String> {
             let be = backend()?;
-            let gpu = env_num("N2MD_LLM_GPU_LAYERS").unwrap_or(
-                if cfg!(feature = "embedded-llm-vulkan") {
-                    999
-                } else {
-                    0
-                },
-            );
+            let gpu = env_num("N2MD_LLM_GPU_LAYERS").unwrap_or_else(default_gpu_layers);
+            if std::env::var_os("N2MD_LLM_STATS").is_some() {
+                eprintln!("llm-stats gpu_layers={gpu}");
+            }
             let params = LlamaModelParams::default().with_n_gpu_layers(gpu);
             let model = LlamaModel::load_from_file(be, path, &params)
                 .map_err(|e| format!("모델을 읽지 못함 ({}): {e}", path.display()))?;
@@ -448,6 +474,15 @@ pub fn download_model(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_only_when_every_gpu_is_integrated() {
+        assert!(super::cpu_is_better(&[true]));
+        assert!(super::cpu_is_better(&[true, true]));
+        assert!(!super::cpu_is_better(&[true, false]));
+        assert!(!super::cpu_is_better(&[false]));
+        assert!(!super::cpu_is_better(&[]));
+    }
 
     #[test]
     fn sha256_and_spec() {

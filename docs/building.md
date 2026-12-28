@@ -76,6 +76,17 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 | 같은 바이너리 CPU 4스레드 (`N2MD_LLM_GPU_LAYERS=0`) | 67.4초 |
 | Vulkan 장치 없음 (`VK_ICD_FILENAMES=/nonexistent.json`) | CPU 로 끝까지 동작 |
 
+### 실측 (내장 그래픽 UHD 630, i3-10100 4코어 8스레드, 같은 모델, 751바이트 글 하나)
+
+| 실행 | 시간 |
+|---|---|
+| 내장 그래픽 (Vulkan) | 118.7~120.1초 |
+| CPU 4스레드 (기본 스레드 수) | 80.9~83.5초 |
+| CPU 3스레드 | 85.5초 |
+| CPU 8스레드 | 5분 안에 끝나지 않아 중단 |
+
+찾은 GPU 가 모두 내장 그래픽이면 기본으로 CPU 를 쓴다. 잰 PC 는 한 대뿐이라 더 새로운 내장 그래픽에서는 GPU 가 빠를 수 있다. 그때는 `N2MD_LLM_GPU_LAYERS=999` 로 바꾼다. `N2MD_LLM_STATS=1` 이면 쓴 층 수(`gpu_layers`)를 출력한다.
+
 ## 패키징
 
 | 대상 | 파일 | 상태 |

@@ -74,7 +74,7 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 - 모델 찾기: `.gguf` 경로가 주어지면 그 파일, 아니면 `N2MD_LLM_GGUF`, `data_dir()/models`, LM Studio 폴더 두 곳을 깊이 3까지 뒤진다. `mmproj` 는 뺀다. gemma-4-e2b, q3_k_m, q4_k_m 순으로 먼저 고른다.
 - 백엔드는 처음 한 번 만들고 로그를 끈다. 조각마다 새 문맥(8192 토큰)을 만들고 탐욕 표집으로 입력 길이의 1.5배+64 토큰까지 생성한다.
 - 스레드: `N2MD_LLM_THREADS`, 기본 논리 코어의 절반(1~8). 논리 코어를 모두 쓰면 하이퍼스레딩 CPU 에서 수십 배 느려졌다.
-- GPU 층: `N2MD_LLM_GPU_LAYERS`, Vulkan 판 기본 999. Vulkan 장치가 없으면 llama.cpp 가 CPU 로 돈다.
+- GPU 층: `N2MD_LLM_GPU_LAYERS`, Vulkan 판 기본 999. 찾은 GPU 가 모두 내장 그래픽이면 0(UHD 630 실측에서 CPU 가 빨랐다). Vulkan 장치가 없으면 llama.cpp 가 CPU 로 돈다.
 - 대화 틀: Gemma 4 는 llama.cpp 내장 틀 목록에 없어 `<|turn>system … <turn|>` 형식을 직접 만든다. 생각 블록 틀(Qwen3 등)은 빈 생각 블록을 붙여 끈다. 출력의 `<|channel>…<channel|>`, `<think>…</think>`, 코드 울타리는 지운다.
 - 기능 없이 빌드하면 `polish` 는 원문과 "내장 엔진 없음" 경고를 돌려준다.
 

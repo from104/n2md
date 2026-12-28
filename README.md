@@ -107,7 +107,7 @@ GUI 내장 엔진 행의 "모델 받기" 단추 또는 `n2md model-download` 로
 | `N2MD_LLM_CHUNK` | 한 번에 보낼 글자 수 | 2500 |
 | `N2MD_LLM_GGUF` | 내장 엔진 모델 파일 | 자동 찾기 |
 | `N2MD_LLM_THREADS` | 내장 엔진 CPU 스레드 | 논리 코어의 절반, 최대 8 |
-| `N2MD_LLM_GPU_LAYERS` | 내장 엔진이 GPU 에 올릴 층 수 | GPU판 999(전부), `0` 이면 CPU 만 |
+| `N2MD_LLM_GPU_LAYERS` | 내장 엔진이 GPU 에 올릴 층 수 | GPU판 999(전부), 내장 그래픽만 있는 PC 는 0. `0` 이면 CPU 만 |
 | `N2MD_TESSERACT` | tesseract 실행 파일 | `PATH`, Windows 기본 설치 경로 |
 | `N2MD_OCR_LANG` | OCR 언어(`jpn+eng` 꼴, 설치된 것만 씀) | `kor+eng` 중 설치된 것 |
 | `N2MD_WAYLAND` | `1` 이면 Wayland 로 띄움 (끌어 놓기 안 됨) | 끔 |
