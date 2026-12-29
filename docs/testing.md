@@ -101,7 +101,7 @@ cargo test -p n2md-core --lib -- --ignored key_store   # 실제 보안 저장소
 - 가짜 API 키로 시험할 때는 외부 접속을 막는다(`docker run --network none`, Windows 방화벽 규칙).
 - 창 너비 660 에서도 단추가 창 밖으로 나가지 않는지 본다.
 
-2026-12-29 에 세 배포판과 Windows 가상 머신에서 시험해 결함 9건을 고쳤다. 고친 내용은 [CHANGELOG](../CHANGELOG.md), 남은 확인은 [releasing.md](releasing.md#다음-판에서-아직-확인하지-않은-것).
+2026-12-29 에 세 배포판과 Windows 가상 머신에서 시험해 결함 9건을 고쳤다. 고친 내용은 [CHANGELOG](../CHANGELOG.md), 남은 확인은 [releasing.md](releasing.md#030-에서-아직-확인하지-않은-것).
 
 ## 스크린샷
 

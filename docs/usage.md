@@ -291,8 +291,8 @@ Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wik
 
 | 증상 | 까닭과 할 일 |
 |---|---|
-| Windows 에서 0.2.0 이 시작하지 않음 (`0xC0000135`, `VCRUNTIME140.dll` 없음) | Visual C++ 런타임이 없는 PC 에서 생긴다. [Visual C++ 재배포 패키지](https://aka.ms/vs/17/release/vc_redist.x64.exe)를 설치하거나 0.2.0 뒤 판을 쓴다 |
-| 엔진 목록에 "내장 엔진"이 없음 | 0.2.0 GUI 의 결함이고 그 뒤 판에서 고쳤다. 0.2.0 에서는 CLI `--model embedded` 를 쓴다 |
+| Windows 에서 0.2.0 이 시작하지 않음 (`0xC0000135`, `VCRUNTIME140.dll` 없음) | Visual C++ 런타임이 없는 PC 에서 생긴다. [Visual C++ 재배포 패키지](https://aka.ms/vs/17/release/vc_redist.x64.exe)를 설치하거나 0.3.0 을 쓴다 |
+| 엔진 목록에 "내장 엔진"이 없음 | 0.2.0 GUI 의 결함이고 0.3.0 에서 고쳤다. 0.2.0 에서는 CLI `--model embedded` 를 쓴다 |
 | "내장 엔진의 모델 파일이 없다" | "모델 받기"를 누르거나 `n2md model-download` 를 실행한다 |
 | "로컬 LLM 서버에 연결하지 못했다" | 서버를 켜고 주소를 확인하거나 엔진을 "내장 엔진"으로 바꾼다 |
 | 변환 완료에 "경고 N건" | 로그에 까닭이 있다. 다듬기 경고면 해당 부분은 원문 그대로다 |

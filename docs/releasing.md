@@ -24,7 +24,7 @@ CI 는 GUI 를 띄우지 않고 AppImage 를 실행하지도 않는다. 아래 �
    - `rust/Cargo.toml` 의 `[workspace.package] version`
    - `rust/packaging/io.github.from104.n2md.metainfo.xml` 에 `<release>` 추가
    - `rust/` 에서 `cargo update -w` 로 `Cargo.lock` 맞추기
-3. `CHANGELOG.md` 의 `## [Unreleased]` 를 `## [<버전>] <날짜>` 로 바꾸고 위에 빈 `## [Unreleased]` 를 둔다.
+3. `CHANGELOG.md` 의 `## [Unreleased]` 를 `## [<버전>] <날짜>` 로 바꾸고 위에 빈 `## [Unreleased]` 를 둔다. 날짜는 태그를 올리는 날로 metainfo 와 함께 맞춘다.
 4. 의존성이 바뀌었으면 라이선스 목록을 다시 만든다([building.md](building.md#라이선스-목록)).
 5. 정보 화면의 버전이 보이는 `docs/screenshots/rust-about.png` 를 다시 찍는다.
 6. [자동 시험](testing.md#단위-테스트와-lint)을 돌린다.
@@ -68,7 +68,7 @@ Linux (AppImage, `install-appimage.sh`):
 - [ ] OpenRouter 로 실제 문서 하나를 다듬는다
 - [ ] README 의 "알려진 제한"이 이번 판과 맞다
 
-## 다음 판에서 아직 확인하지 않은 것
+## 0.3.0 에서 아직 확인하지 않은 것
 
 2026-12-30 기준이다. 확인하면 지우고 결과가 다르면 README 와 CHANGELOG 를 고친다.
 

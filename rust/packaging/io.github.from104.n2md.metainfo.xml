@@ -18,9 +18,10 @@
   <url type="homepage">https://github.com/from104/n2md</url>
   <url type="bugtracker">https://github.com/from104/n2md/issues</url>
   <developer id="io.github.from104">
-    <name>Gi-hyeon Seo</name>
+    <name>Kihyun Seo</name>
   </developer>
   <releases>
+    <release version="0.3.0" date="2026-12-30"/>
     <release version="0.2.0" date="2026-12-21"/>
     <release version="0.1.0" date="2026-04-05"/>
   </releases>

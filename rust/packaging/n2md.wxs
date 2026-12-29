@@ -2,9 +2,9 @@
 <!--
   n2md Windows 설치 파일(WiX Toolset 3.x). CI(.github/workflows/rust-release.yml)가 만든다.
 
-    candle.exe -arch x64 -dVersion=0.2.0 -dStage=묶음폴더 -dIcon=packaging\n2md.ico
+    candle.exe -arch x64 -dVersion=0.3.0 -dStage=묶음폴더 -dIcon=packaging\n2md.ico
                -out n2md.wixobj packaging\n2md.wxs
-    light.exe -sval -out n2md-0.2.0-x64.msi n2md.wixobj
+    light.exe -sval -out n2md-0.3.0-x64.msi n2md.wixobj
 
   - 모든 사용자용(관리자 권한), C:\Program Files\n2md 에 설치한다.
   - 시작 메뉴에 n2md 바로 가기, 시스템 PATH 에 설치 폴더를 더해 n2md 명령을 쓸 수 있게 한다.
