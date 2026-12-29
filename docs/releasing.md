@@ -25,7 +25,7 @@ CI 는 GUI 를 띄우지 않고 AppImage 를 실행하지도 않는다. 아래 �
    - `rust/packaging/io.github.from104.n2md.metainfo.xml` 에 `<release>` 추가
    - `rust/` 에서 `cargo update -w` 로 `Cargo.lock` 맞추기
 3. `CHANGELOG.md` 의 `## [Unreleased]` 를 `## [<버전>] <날짜>` 로 바꾸고 위에 빈 `## [Unreleased]` 를 둔다. 날짜는 태그를 올리는 날로 metainfo 와 함께 맞춘다.
-4. 의존성이 바뀌었으면 라이선스 목록을 다시 만든다([building.md](building.md#라이선스-목록)).
+4. 라이선스 목록을 다시 만든다. n2md 자신의 버전도 들어 있다([building.md](building.md#라이선스-목록)).
 5. 정보 화면의 버전이 보이는 `docs/screenshots/rust-about.png` 를 다시 찍는다.
 6. [자동 시험](testing.md#단위-테스트와-lint)을 돌린다.
 7. PR 이나 수동 실행의 산출물로 아래 "태그 전 확인"을 마친다.
