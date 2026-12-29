@@ -100,7 +100,7 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 
 ### Windows 런타임
 
-- `rust/.cargo/config.toml` 이 MSVC 대상에 `crt-static` 과 `LLAMA_STATIC_CRT=1` 을 준다. 없으면 `VCRUNTIME140.dll`·`MSVCP140.dll` 이 필요해서 Visual C++ 재배포 패키지가 없는 PC 에서 0xC0000135 로 시작하지 못한다.
+- `rust/.cargo/config.toml` 이 MSVC 대상에 `crt-static`, `LLAMA_STATIC_CRT=1`, `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` 를 준다. 셋 중 하나라도 빠지면 링크가 실패하거나 런타임 DLL 에 의존한다. 의존하면 `VCRUNTIME140.dll`·`MSVCP140.dll` 이 필요해서 Visual C++ 재배포 패키지가 없는 PC 에서 0xC0000135 로 시작하지 못한다.
 - CI 러너와 개발 PC 에는 런타임이 깔려 있어 실행 시험으로는 드러나지 않는다. 그래서 CI 는 실행 파일에 두 DLL 이름이 있으면 실패한다.
 - cargo 는 실행 위치에서 `.cargo/config.toml` 을 찾으므로 `rust/` 안에서 빌드한다.
 

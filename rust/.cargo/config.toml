@@ -6,3 +6,5 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [env]
 # llama.cpp 도 같은 런타임으로 빌드한다 (MSVC 에서만 뜻이 있다)
 LLAMA_STATIC_CRT = "1"
+# CMake 는 위 값과 별개로 /MD 를 덧붙여 /MT 를 덮는다. build.rs 가 CMAKE_* 를 그대로 넘긴다
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
