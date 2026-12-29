@@ -53,7 +53,7 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 | 모델 값 | 백엔드 |
 |---|---|
 | `gemini*` | Gemini REST, 문서 통째로 보냄. 키는 `GEMINI_API_KEY` |
-| `openrouter/<ID>` | OpenRouter `/chat/completions`. 키는 `OPENROUTER_API_KEY`. 생각은 모델이 받는 가장 낮은 단계로 보내고, 400 이면 빼고 다시 보낸다 |
+| `openrouter/<ID>` | OpenRouter `/chat/completions`. 키는 `apikey.rs` 가 보안 저장소, `OPENROUTER_API_KEY` 순으로 찾음. 생각은 모델이 받는 가장 낮은 단계로 보내고, 400 이면 빼고 다시 보낸다 |
 | `embedded`, `*.gguf` | `embedded::polish` |
 | 그 밖(`local`, 빈 값 포함) | OpenAI 호환 `/v1/chat/completions`. `local`·빈 값이면 `N2MD_LLM_MODEL` |
 

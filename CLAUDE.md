@@ -11,6 +11,7 @@
 rust/                       Cargo 워크스페이스
   n2md-core/src/lib.rs      Converter trait, get_converter, convert_file, collect_files, ConvertOptions
   n2md-core/src/convert/    hwp, markitdown, odt, rtf, pdf, ocr, llm(다듬기), embedded(내장 엔진·모델 받기)
+  n2md-core/src/apikey.rs   API 키 보관(운영체제 보안 저장소)
   n2md-core/src/python.rs   Python 브리지 (N2MD_PY_FALLBACK=1 일 때만)
   n2md-core/examples/compare.rs   Python 판과 결과 비교
   n2md-gui/src/main.rs      GUI 상태·이벤트, ui/app.slint 화면
@@ -42,7 +43,7 @@ target/release/n2md-gui
 - 새 형식: `n2md-core/src/convert/` 에 `Converter` 구현을 두고 `get_converter` 에 확장자를 잇는다. GUI 에서 고를 수 있게 하려면 `SUPPORTED_EXTENSIONS` 에도 넣는다. 통합 테스트(`n2md-core/tests/`)에 형식별 시험을 더한다.
 - 의존성은 MIT·Apache 계열 등 허용적 라이선스만 쓴다(AGPL·GPL 금지, MuPDF 금지). 바꾸면 `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.html`.
 - 주석·메시지·문서는 한국어, "~다"체 또는 명사형 종결.
-- API 키는 환경변수로만 받고 파일·로그에 쓰지 않는다.
+- API 키는 환경변수나 화면 입력으로 받는다. 화면에서 받은 키는 운영체제 보안 저장소(`apikey.rs`)에만 두고 설정 파일·로그·오류 문구에 쓰지 않는다.
 - 화면을 바꾸면 `docs/screenshots/` 의 해당 스크린샷을 다시 찍는다(`N2MD_PAGE`, `N2MD_AUTOSTART` 로 상태를 만든다, `docs/testing.md`).
 
 ## 주의사항

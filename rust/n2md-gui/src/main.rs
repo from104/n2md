@@ -14,6 +14,7 @@ use std::cell::{OnceCell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use n2md_core::apikey::{KeySource, OPENROUTER as OPENROUTER_KEY};
 use n2md_core::convert::llm::{
     DEFAULT_MODEL as GEMINI_DEFAULT, OLD_DEFAULT_MODEL, OPENROUTER_MODELS, OPENROUTER_PREFIX,
 };
@@ -366,6 +367,8 @@ fn set_status(ui: &AppWindow, text: &str, kind: i32) {
 
 /// 작업 스레드 → UI 스레드 메시지
 enum Msg {
+    /// 지금 쓰는 OpenRouter 키의 출처와, 저장·지우기 뒤에 보일 상태 글
+    Key(KeySource, Option<(&'static str, i32)>),
     Log(String),
     Progress(f32),
     Status(String, i32),
@@ -394,6 +397,18 @@ fn apply(ui: &AppWindow, m: Msg) {
         Msg::Dl(v, t) => {
             ui.set_dl_value(v);
             ui.set_dl_text(t.into());
+        }
+        Msg::Key(source, note) => {
+            ui.set_openrouter_key_busy(false);
+            ui.set_openrouter_key_state(match source {
+                KeySource::Missing => 0,
+                KeySource::Saved => 1,
+                KeySource::Session => 2,
+                KeySource::Env => 3,
+            });
+            if let Some((text, kind)) = note {
+                set_status(ui, text, kind);
+            }
         }
         Msg::LlmChecked(folder, scope, problem) => {
             ui.set_converting(false);
@@ -529,6 +544,44 @@ fn settings_path() -> Option<PathBuf> {
     base.map(|b| b.join("n2md").join("settings.json"))
 }
 
+/// OpenRouter 키 작업을 스레드에서 한다. 보안 저장소가 잠금 해제 창을 띄우고 기다릴 수 있다.
+fn key_task(
+    ui: &AppWindow,
+    p: Poster,
+    f: impl FnOnce() -> Option<(&'static str, i32)> + Send + 'static,
+) {
+    ui.set_openrouter_key_busy(true);
+    std::thread::spawn(move || {
+        let note = f();
+        p.send(Msg::Key(OPENROUTER_KEY.source(), note));
+    });
+}
+
+fn save_key(ui: &AppWindow, p: Poster) {
+    // 넣은 키는 화면에 남기지 않는다
+    let key = ui.get_openrouter_key_input();
+    ui.set_openrouter_key_input("".into());
+    key_task(ui, p, move || {
+        Some(match OPENROUTER_KEY.save(&key) {
+            Ok(KeySource::Saved) => ("OpenRouter 키를 보안 저장소에 저장함", ST_OK),
+            Ok(_) => (
+                "보안 저장소를 쓸 수 없어 OpenRouter 키를 이번 실행에만 씀",
+                ST_WARN,
+            ),
+            Err(e) => (e, ST_ERR),
+        })
+    });
+}
+
+fn delete_key(ui: &AppWindow, p: Poster) {
+    key_task(ui, p, || {
+        Some(match OPENROUTER_KEY.delete() {
+            Ok(()) => ("저장한 OpenRouter 키를 지움", ST_OK),
+            Err(e) => (e, ST_ERR),
+        })
+    });
+}
+
 fn load_settings(ui: &AppWindow) {
     ui.set_embedded_available(cfg!(feature = "embedded-llm"));
     // 기본 엔진은 내장 엔진(화면 초깃값 2). 내장 엔진이 없는 빌드만 로컬 서버로 둔다
@@ -541,9 +594,6 @@ fn load_settings(ui: &AppWindow) {
         ui.set_gguf_found(p.to_string_lossy().as_ref().into());
     }
     ui.set_gemini_key_ok(std::env::var("GEMINI_API_KEY").is_ok_and(|k| !k.trim().is_empty()));
-    ui.set_openrouter_key_ok(
-        std::env::var("OPENROUTER_API_KEY").is_ok_and(|k| !k.trim().is_empty()),
-    );
     let presets: Vec<OrModel> = OPENROUTER_MODELS
         .iter()
         .map(|m| OrModel {
@@ -1180,6 +1230,25 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let (w, p) = (ui.as_weak(), poster.clone());
     ui.on_start_folder(move || start(&w.unwrap(), p.clone(), true, Scope::Auto));
+    let w = ui.as_weak();
+    ui.on_key_delete(move || {
+        let ui = w.unwrap();
+        delete_key(&ui, Poster(ui.as_weak()));
+    });
+    let w = ui.as_weak();
+    ui.on_key_save(move || {
+        let ui = w.unwrap();
+        save_key(&ui, Poster(ui.as_weak()));
+    });
+    // OpenRouter 를 고른 때만 보안 저장소를 연다
+    let w = ui.as_weak();
+    ui.on_key_check(move || {
+        let ui = w.unwrap();
+        key_task(&ui, Poster(ui.as_weak()), || None);
+    });
+    if ui.get_llm_enabled() && ui.get_llm_backend() == 3 {
+        ui.invoke_key_check();
+    }
     let w = ui.as_weak();
     ui.on_dl_ask(move || dl_ask(&w.unwrap()));
     let (w, p) = (ui.as_weak(), poster.clone());

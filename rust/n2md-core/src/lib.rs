@@ -17,6 +17,7 @@
 //! `--model` 이 있으면 변환 뒤 Gemini 로 다듬는다. Python 브리지는 `N2MD_PY_FALLBACK=1` 일 때만
 //! Rust 변환 실패 시 대체 경로로 쓴다.
 
+pub mod apikey;
 pub mod convert;
 pub mod python;
 

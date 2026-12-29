@@ -17,6 +17,7 @@ finish-args:
   - --socket=x11             # winit 0.30 은 Wayland 드롭을 받지 못해 X11 로 띄운다
   - --device=dri             # Vulkan(GPU) 다듬기
   - --filesystem=home
+  - --talk-name=org.freedesktop.secrets  # API 키 보관
 
 modules:
   # Tesseract OCR 와 한국어·영어 학습 데이터

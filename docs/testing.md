@@ -84,3 +84,11 @@ Xwayland 창은 `xdotool` 로 마우스를 옮길 수 없는 경우가 있어 �
 ```bash
 python -m pytest tests/ -v
 ```
+
+## 키 보관 시험
+
+```bash
+cargo test -p n2md-core --lib -- --ignored key_store   # 실제 보안 저장소에 시험 항목을 넣고 읽고 지운다
+```
+
+기본 `cargo test` 에서는 건너뛴다. `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` 를 붙이면 저장소가 없는 상태가 되고 `Session` 이 나오며 실패하는 것이 정상이다.

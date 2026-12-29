@@ -5,7 +5,7 @@
 //!   모델은 앱에 넣지 않고 사용자가 띄운 서버를 쓴다.
 //! - Gemini: `--model` 이 `gemini` 로 시작하면 쓴다. 키는 `GEMINI_API_KEY` 환경변수에서만 읽는다.
 //! - OpenRouter: `--model` 이 `openrouter/` 로 시작하면 쓴다. 뒤는 OpenRouter 모델 ID 다.
-//!   키는 `OPENROUTER_API_KEY` 환경변수에서만 읽고 OpenRouter 주소로만 보낸다.
+//!   키는 보안 저장소나 `OPENROUTER_API_KEY` 환경변수에서 읽고(`apikey.rs`) OpenRouter 주소로만 보낸다.
 //!
 //! `--model local` 이면 `N2MD_LLM_MODEL` 을, 그 밖의 이름이면 그 이름을 로컬 서버 모델로 쓴다.
 //! 키는 파일·로그에 남기지 않는다. 실패하면 경고만 남기고 원문을 돌려준다 (Python 판 llm_polish 와 같음).
@@ -85,13 +85,8 @@ fn openrouter_id(model: &str) -> Option<&str> {
     })
 }
 
-/// 환경변수의 키. 비었으면 None.
-fn env_key(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|k| k.trim().to_string())
-        .filter(|k| !k.is_empty())
-}
+const NO_OPENROUTER_KEY: &str =
+    "OpenRouter 키가 없다. 화면에서 키를 넣고 저장하거나 OPENROUTER_API_KEY 환경변수를 둬야 한다";
 
 /// 다듬은 결과와 경고(있으면)를 돌려준다.
 /// `url` 은 로컬 서버 주소 (None 이면 `N2MD_LLM_URL` 또는 기본값).
@@ -126,9 +121,10 @@ pub fn preflight(model: &str, url: Option<&str>) -> Option<String> {
             .map_or(true, |k| k.trim().is_empty())
             .then(|| "GEMINI_API_KEY 환경변수가 없다".into())
     } else if openrouter_id(m).is_some() {
-        env_key("OPENROUTER_API_KEY")
+        crate::apikey::OPENROUTER
+            .get()
             .is_none()
-            .then(|| "OPENROUTER_API_KEY 환경변수가 없다".into())
+            .then(|| NO_OPENROUTER_KEY.into())
     } else if lower == "embedded" || lower.ends_with(".gguf") {
         super::embedded::find_model(m).is_none().then(|| {
             if lower == "embedded" {
@@ -204,11 +200,8 @@ pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option
 
 /// OpenRouter 로 다듬는다. 로컬 서버와 같은 조각 나누기와 낱말·링크 검사를 거친다.
 fn polish_openrouter(md: &str, id: &str) -> (String, Option<String>) {
-    let Some(key) = env_key("OPENROUTER_API_KEY") else {
-        return (
-            md.to_string(),
-            Some("OPENROUTER_API_KEY 가 없어 다듬기를 건너뜀".into()),
-        );
+    let Some(key) = crate::apikey::OPENROUTER.get() else {
+        return (md.to_string(), Some(NO_OPENROUTER_KEY.into()));
     };
     let mut client = openrouter_client(OPENROUTER_URL, id, key);
     polish_chunks(md, "OpenRouter", |c| client.polish_chunk(c))

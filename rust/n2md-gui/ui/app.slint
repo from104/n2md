@@ -376,6 +376,8 @@ component PathInput inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <bool> mono;
+    in property <bool> secret;       // 글자를 가린다
+    callback accepted();
     height: 32px;
     border-radius: Theme.radius-md;
     border-width: 1px;
@@ -403,6 +405,8 @@ component PathInput inherits Rectangle {
         vertical-alignment: center;
         selection-background-color: Theme.accent-soft;
         single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
+        accepted => { root.accepted(); }
     }
 }
 
@@ -713,12 +717,24 @@ component OptionsCard inherits Card {
     in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
     in property <[OrModel]> openrouter-models;
-    in property <bool> openrouter-key-ok;
+    in-out property <string> openrouter-key-input;
+    in property <int> openrouter-key-state; // 0 없음, 1 보안 저장소, 2 이번 실행만, 3 환경변수
+    in property <bool> openrouter-key-busy;
+    callback key-check();
+    callback key-save();
+    callback key-delete();
     in-out property <string> notice; // 다듬기를 쓸 수 없는 까닭 (비면 없음)
     callback start-raw();            // 다듬지 않고 변환
     // 엔진 설정을 바꾸면 이전 확인 결과는 버린다
-    changed enabled => { root.notice = ""; }
-    changed backend => { root.notice = ""; }
+    changed enabled => {
+        root.notice = "";
+        if root.enabled && root.backend == 3 { root.key-check(); }
+    }
+    changed backend => {
+        root.notice = "";
+        if root.enabled && root.backend == 3 { root.key-check(); }
+    }
+    changed openrouter-key-state => { root.notice = ""; }
     changed gguf => { root.notice = ""; }
     changed url => { root.notice = ""; }
     in property <int> dl-state;      // 0 대기, 1 확인 묻는 중, 2 받는 중
@@ -953,18 +969,34 @@ component OptionsCard inherits Card {
             row-height: 44px;
             PathInput {
                 y: (parent.height - self.height) / 2;
-                width: 250px;
+                horizontal-stretch: 1;
                 mono: true;
                 text <=> root.openrouter-model;
                 placeholder: "OpenRouter 모델 ID";
             }
-            Text {
+        }
+        if root.enabled && root.backend == 3: OptRow {
+            label: "API 키";
+            divider: false;
+            row-height: 44px;
+            PathInput {
+                y: (parent.height - self.height) / 2;
                 horizontal-stretch: 1;
-                text: root.openrouter-key-ok ? "키: OPENROUTER_API_KEY 환경변수" : "OPENROUTER_API_KEY 환경변수가 없다. 설정한 뒤 다시 실행해야 한다";
-                color: root.openrouter-key-ok ? Theme.text-faint : Theme.warn;
-                font-size: 12px;
-                vertical-alignment: center;
-                wrap: word-wrap;
+                secret: true;
+                text <=> root.openrouter-key-input;
+                placeholder: root.openrouter-key-busy ? "키 확인 중..." : root.openrouter-key-state == 1 ? "저장한 키 사용 중 (바꾸려면 새 키 입력)" : root.openrouter-key-state == 2 ? "이번 실행에만 쓰는 키 사용 중 (저장 안 됨)" : root.openrouter-key-state == 3 ? "OPENROUTER_API_KEY 환경변수 사용 중" : "OpenRouter API 키 입력";
+                accepted => { if root.openrouter-key-input != "" && !root.openrouter-key-busy { root.key-save(); } }
+            }
+            GhostButton {
+                y: (parent.height - self.height) / 2;
+                filled: true;
+                text: "저장";
+                clicked => { if root.openrouter-key-input != "" && !root.openrouter-key-busy { root.key-save(); } }
+            }
+            if root.openrouter-key-state == 1 || root.openrouter-key-state == 2: GhostButton {
+                y: (parent.height - self.height) / 2;
+                text: "지우기";
+                clicked => { if !root.openrouter-key-busy { root.key-delete(); } }
             }
         }
         if root.enabled && root.notice != "" && root.dl-state == 0: OptRow {
@@ -1025,7 +1057,12 @@ export component AppWindow inherits Window {
     in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
     in property <[OrModel]> openrouter-models;
-    in property <bool> openrouter-key-ok;
+    in-out property <string> openrouter-key-input;
+    in property <int> openrouter-key-state; // 0 없음, 1 보안 저장소, 2 이번 실행만, 3 환경변수
+    in property <bool> openrouter-key-busy;
+    callback key-check();
+    callback key-save();
+    callback key-delete();
     in-out property <string> llm-gguf;
     in property <bool> embedded-available;
     in property <string> gguf-found;
@@ -1197,7 +1234,12 @@ export component AppWindow inherits Window {
                 gemini-key-ok: root.gemini-key-ok;
                 openrouter-model <=> root.openrouter-model;
                 openrouter-models: root.openrouter-models;
-                openrouter-key-ok: root.openrouter-key-ok;
+                openrouter-key-input <=> root.openrouter-key-input;
+                openrouter-key-state: root.openrouter-key-state;
+                openrouter-key-busy: root.openrouter-key-busy;
+                key-check => { root.key-check(); }
+                key-save => { root.key-save(); }
+                key-delete => { root.key-delete(); }
                 gguf <=> root.llm-gguf;
                 embedded-available: root.embedded-available;
                 gguf-found: root.gguf-found;
@@ -1255,7 +1297,12 @@ export component AppWindow inherits Window {
                 gemini-key-ok: root.gemini-key-ok;
                 openrouter-model <=> root.openrouter-model;
                 openrouter-models: root.openrouter-models;
-                openrouter-key-ok: root.openrouter-key-ok;
+                openrouter-key-input <=> root.openrouter-key-input;
+                openrouter-key-state: root.openrouter-key-state;
+                openrouter-key-busy: root.openrouter-key-busy;
+                key-check => { root.key-check(); }
+                key-save => { root.key-save(); }
+                key-delete => { root.key-delete(); }
                 gguf <=> root.llm-gguf;
                 embedded-available: root.embedded-available;
                 gguf-found: root.gguf-found;
