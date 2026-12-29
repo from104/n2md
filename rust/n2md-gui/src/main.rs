@@ -14,6 +14,7 @@ use std::cell::{OnceCell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use n2md_core::convert::llm::{OPENROUTER_MODELS, OPENROUTER_PREFIX};
 use n2md_core::{
     ConvertOptions, SUPPORTED_EXTENSIONS, collect_files, convert_file, python, truncate_path,
 };
@@ -538,6 +539,18 @@ fn load_settings(ui: &AppWindow) {
         ui.set_gguf_found(p.to_string_lossy().as_ref().into());
     }
     ui.set_gemini_key_ok(std::env::var("GEMINI_API_KEY").is_ok_and(|k| !k.trim().is_empty()));
+    ui.set_openrouter_key_ok(
+        std::env::var("OPENROUTER_API_KEY").is_ok_and(|k| !k.trim().is_empty()),
+    );
+    let presets: Vec<OrModel> = OPENROUTER_MODELS
+        .iter()
+        .map(|m| OrModel {
+            label: m.label.into(),
+            id: m.id.into(),
+        })
+        .collect();
+    ui.set_openrouter_model(presets[0].id.clone());
+    ui.set_openrouter_models(ModelRc::new(VecModel::from(presets)));
     let Some(v) = settings_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -557,6 +570,7 @@ fn load_settings(ui: &AppWindow) {
             && llm["model"].as_str() == Some("gemma4:e2b");
         ui.set_llm_backend(match b {
             "gemini" => 1,
+            "openrouter" => 3,
             "embedded" if cfg!(feature = "embedded-llm") => 2,
             _ if old_default && cfg!(feature = "embedded-llm") => 2,
             _ => 0,
@@ -580,6 +594,9 @@ fn load_settings(ui: &AppWindow) {
     if let Some(t) = text("gemini_model") {
         ui.set_gemini_model(t);
     }
+    if let Some(t) = text("openrouter_model") {
+        ui.set_openrouter_model(t);
+    }
 }
 
 fn save_settings(ui: &AppWindow) {
@@ -587,11 +604,12 @@ fn save_settings(ui: &AppWindow) {
     let v = serde_json::json!({
         "llm": {
             "enabled": ui.get_llm_enabled(),
-            "backend": match ui.get_llm_backend() { 1 => "gemini", 2 => "embedded", _ => "local" },
+            "backend": match ui.get_llm_backend() { 1 => "gemini", 2 => "embedded", 3 => "openrouter", _ => "local" },
             "gguf": ui.get_llm_gguf().trim(),
             "url": ui.get_llm_url().trim(),
             "model": ui.get_llm_model().trim(),
             "gemini_model": ui.get_gemini_model().trim(),
+            "openrouter_model": ui.get_openrouter_model().trim(),
         }
     });
     if let Some(dir) = path.parent() {
@@ -617,6 +635,10 @@ fn llm_target(ui: &AppWindow) -> Option<(String, Option<String>)> {
             let m = or(ui.get_gemini_model(), "gemini-2.5-flash");
             let ok = m.to_ascii_lowercase().starts_with("gemini");
             (if ok { m } else { "gemini-2.5-flash".into() }, None)
+        }
+        3 => {
+            let id = or(ui.get_openrouter_model(), OPENROUTER_MODELS[0].id);
+            (format!("{OPENROUTER_PREFIX}{id}"), None)
         }
         _ => {
             let url = ui.get_llm_url().trim().to_string();
@@ -689,6 +711,10 @@ fn llm_options(ui: &AppWindow, polish: bool) -> ConvertOptions {
             format!("내장 엔진 ({found})")
         }
         1 => format!("Gemini ({model})"),
+        3 => format!(
+            "OpenRouter ({})",
+            model.strip_prefix(OPENROUTER_PREFIX).unwrap_or(&model)
+        ),
         _ => format!("로컬 {} ({model})", llm_url.as_deref().unwrap_or("")),
     };
     log(ui, &format!("LLM 다듬기: {shown}"));

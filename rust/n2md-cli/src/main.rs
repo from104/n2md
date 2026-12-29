@@ -30,7 +30,7 @@ enum Cmd {
         /// 출력 Markdown 파일. 기본값: 입력 파일 이름.md
         #[arg(long)]
         output: Option<PathBuf>,
-        /// LLM 다듬기에 쓸 모델 이름 (선택)
+        /// LLM 다듬기에 쓸 모델: embedded, local, gemini-…, openrouter/<모델 ID>, <경로>.gguf (선택)
         #[arg(long)]
         model: Option<String>,
     },

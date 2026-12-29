@@ -11,7 +11,7 @@
 
 | 기능 (`n2md-gui`·`n2md-cli` 공통) | 내용 |
 |---|---|
-| (없음) | 변환과 로컬 서버·Gemini 다듬기. 개발 기본 |
+| (없음) | 변환과 로컬 서버·Gemini·OpenRouter 다듬기. 개발 기본 |
 | `embedded-llm` | llama.cpp 내장 엔진, CPU 만 |
 | `embedded-llm-vulkan` | 내장 엔진 + Vulkan GPU 가속. **배포판** |
 

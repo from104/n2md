@@ -78,6 +78,17 @@ GUI 에서는 단일 파일·폴더 일괄 페이지의 "LLM 으로 다듬기" �
 | 내장 엔진 | `embedded`, 또는 `.gguf` 파일 경로 | 앱 안의 llama.cpp 로 GGUF 모델을 직접 돌린다. 서버가 필요 없다 |
 | 로컬 서버 | `local`, 또는 서버의 모델 이름 | OpenAI 호환 `/v1/chat/completions` (Ollama, LM Studio, llama.cpp `llama-server`) |
 | Gemini | `gemini-` 로 시작하는 이름 (예: `gemini-2.5-flash`) | `GEMINI_API_KEY` 환경변수 필요 |
+| OpenRouter | `openrouter/<모델 ID>` (예: `openrouter/anthropic/claude-haiku-5.5`) | `OPENROUTER_API_KEY` 환경변수 필요 |
+
+OpenRouter 는 GUI 에서 아래 다섯 모델을 단추로 고르고, 다른 모델은 [모델 목록](https://openrouter.ai/models)의 ID 를 적어 쓴다. 문서 내용이 OpenRouter 와 모델 제공자로 전송된다. 보낸 글을 저장할 수 있는 제공자는 요청에서 뺀다(`data_collection: deny`). 맞는 제공자가 없으면 변환 결과를 다듬지 않고 까닭을 로그에 남긴다.
+
+| 단추 | 모델 ID |
+|---|---|
+| Haiku | `anthropic/claude-haiku-5.5` |
+| Luna | `openai/gpt-6-luna` |
+| Hydrogen | `google/gemini-4-hydrogen` |
+| GLM Flash | `z-ai/glm-5.3-flash` |
+| DeepSeek Flash | `deepseek/deepseek-v4.1-flash` |
 
 ![LLM 다듬기 카드, 내장 엔진](docs/screenshots/rust-llm-embedded.png)
 
@@ -101,6 +112,7 @@ GUI 내장 엔진 행의 "모델 받기" 단추 또는 `n2md model-download` 로
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
 | `GEMINI_API_KEY` | Gemini 키 | 없음 |
+| `OPENROUTER_API_KEY` | OpenRouter 키 | 없음 |
 | `N2MD_LLM_URL` | 로컬 서버 주소 | `http://localhost:11434/v1` |
 | `N2MD_LLM_MODEL` | `--model local` 일 때 보낼 모델 이름 | `gemma4:e2b` |
 | `N2MD_LLM_API_KEY` | 로컬 서버 키 (선택) | 없음 |

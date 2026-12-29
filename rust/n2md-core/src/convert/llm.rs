@@ -1,9 +1,11 @@
-//! LLM 다듬기. 두 백엔드를 둔다.
+//! LLM 다듬기. 내장 엔진(`embedded.rs`) 말고 세 백엔드를 둔다.
 //!
 //! - 로컬 (기본): OpenAI 호환 `/v1/chat/completions` (Ollama, llama.cpp `llama-server`, LM Studio 공통).
 //!   주소 `N2MD_LLM_URL` (기본 `http://localhost:11434/v1`), 모델 `N2MD_LLM_MODEL` (기본 `gemma4:e2b`).
 //!   모델은 앱에 넣지 않고 사용자가 띄운 서버를 쓴다.
 //! - Gemini: `--model` 이 `gemini` 로 시작하면 쓴다. 키는 `GEMINI_API_KEY` 환경변수에서만 읽는다.
+//! - OpenRouter: `--model` 이 `openrouter/` 로 시작하면 쓴다. 뒤는 OpenRouter 모델 ID 다.
+//!   키는 `OPENROUTER_API_KEY` 환경변수에서만 읽고 OpenRouter 주소로만 보낸다.
 //!
 //! `--model local` 이면 `N2MD_LLM_MODEL` 을, 그 밖의 이름이면 그 이름을 로컬 서버 모델로 쓴다.
 //! 키는 파일·로그에 남기지 않는다. 실패하면 경고만 남기고 원문을 돌려준다 (Python 판 llm_polish 와 같음).
@@ -26,12 +28,77 @@ fn prompt(md: &str) -> String {
 pub const DEFAULT_LOCAL_MODEL: &str = "gemma4:e2b";
 pub const DEFAULT_LOCAL_URL: &str = "http://localhost:11434/v1";
 
+/// OpenRouter 모델을 고르는 `--model` 머리말. 로컬 서버 모델 이름에도 `/` 가 들어가 따로 둔다.
+pub const OPENROUTER_PREFIX: &str = "openrouter/";
+const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
+
+/// 화면에 내놓는 OpenRouter 모델
+pub struct OpenRouterModel {
+    pub label: &'static str,
+    pub id: &'static str,
+    /// 가장 낮은 생각 단계. 생각을 끌 수 없는 모델은 `none` 을 거절한다.
+    effort: &'static str,
+}
+
+/// 가벼운 모델 목록. ID 와 생각 단계는 2026-12-29 `GET /api/v1/models` 에서 확인했다.
+pub const OPENROUTER_MODELS: [OpenRouterModel; 5] = [
+    OpenRouterModel {
+        label: "Haiku",
+        id: "anthropic/claude-haiku-5.5",
+        effort: "none",
+    },
+    OpenRouterModel {
+        label: "Luna",
+        id: "openai/gpt-6-luna",
+        effort: "none",
+    },
+    OpenRouterModel {
+        label: "Hydrogen",
+        id: "google/gemini-4-hydrogen",
+        effort: "low",
+    },
+    OpenRouterModel {
+        label: "GLM Flash",
+        id: "z-ai/glm-5.3-flash",
+        effort: "low",
+    },
+    OpenRouterModel {
+        label: "DeepSeek Flash",
+        id: "deepseek/deepseek-v4.1-flash",
+        effort: "none",
+    },
+];
+
+/// `openrouter/<ID>` 에서 ID 를 꺼낸다. ID 가 비면 목록의 첫 모델이다.
+fn openrouter_id(model: &str) -> Option<&str> {
+    let head = model.get(..OPENROUTER_PREFIX.len())?;
+    if !head.eq_ignore_ascii_case(OPENROUTER_PREFIX) {
+        return None;
+    }
+    let id = model[OPENROUTER_PREFIX.len()..].trim();
+    Some(if id.is_empty() {
+        OPENROUTER_MODELS[0].id
+    } else {
+        id
+    })
+}
+
+/// 환경변수의 키. 비었으면 None.
+fn env_key(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+}
+
 /// 다듬은 결과와 경고(있으면)를 돌려준다.
 /// `url` 은 로컬 서버 주소 (None 이면 `N2MD_LLM_URL` 또는 기본값).
 pub fn polish(md: &str, model: &str, url: Option<&str>) -> (String, Option<String>) {
     let m = model.trim();
     if m.to_ascii_lowercase().starts_with("gemini") {
         polish_gemini(md, m)
+    } else if let Some(id) = openrouter_id(m) {
+        polish_openrouter(md, id)
     } else if m.eq_ignore_ascii_case("embedded") || m.to_ascii_lowercase().ends_with(".gguf") {
         super::embedded::polish(md, m)
     } else {
@@ -56,6 +123,10 @@ pub fn preflight(model: &str, url: Option<&str>) -> Option<String> {
         std::env::var("GEMINI_API_KEY")
             .map_or(true, |k| k.trim().is_empty())
             .then(|| "GEMINI_API_KEY 환경변수가 없다".into())
+    } else if openrouter_id(m).is_some() {
+        env_key("OPENROUTER_API_KEY")
+            .is_none()
+            .then(|| "OPENROUTER_API_KEY 환경변수가 없다".into())
     } else if lower == "embedded" || lower.ends_with(".gguf") {
         super::embedded::find_model(m).is_none().then(|| {
             if lower == "embedded" {
@@ -117,9 +188,9 @@ const DEFAULT_CHUNK_CHARS: usize = 2500;
 pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option<String>) {
     let base = local_base(url);
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-    let mut client = LocalClient {
+    let mut client = ChatClient {
+        service: Service::Local { base },
         url,
-        base,
         model: model.to_string(),
         key: std::env::var("N2MD_LLM_API_KEY")
             .ok()
@@ -127,6 +198,32 @@ pub fn polish_local(md: &str, model: &str, url: Option<&str>) -> (String, Option
         no_think: true,
     };
     polish_chunks(md, "로컬 LLM", |c| client.polish_chunk(c))
+}
+
+/// OpenRouter 로 다듬는다. 로컬 서버와 같은 조각 나누기와 낱말·링크 검사를 거친다.
+fn polish_openrouter(md: &str, id: &str) -> (String, Option<String>) {
+    let Some(key) = env_key("OPENROUTER_API_KEY") else {
+        return (
+            md.to_string(),
+            Some("OPENROUTER_API_KEY 가 없어 다듬기를 건너뜀".into()),
+        );
+    };
+    let mut client = openrouter_client(OPENROUTER_URL, id, key);
+    polish_chunks(md, "OpenRouter", |c| client.polish_chunk(c))
+}
+
+fn openrouter_client(base: &str, id: &str, key: String) -> ChatClient {
+    let effort = OPENROUTER_MODELS
+        .iter()
+        .find(|m| m.id == id)
+        .map_or("none", |m| m.effort);
+    ChatClient {
+        service: Service::OpenRouter { effort },
+        url: format!("{base}/chat/completions"),
+        model: id.to_string(),
+        key: Some(key),
+        no_think: true,
+    }
 }
 
 /// 조각 글자 수 (`N2MD_LLM_CHUNK`, 기본 2500)
@@ -152,6 +249,8 @@ pub(crate) fn polish_chunks(
     let chunks = split_chunks(&body, chunk_budget());
     let mut out = Vec::with_capacity(chunks.len());
     let (mut sent, mut kept) = (0usize, 0usize);
+    // 답을 받지 못한 조각 수와 마지막 까닭
+    let mut failed: (usize, String) = Default::default();
     for c in &chunks {
         let text = without_blocks(c);
         let original = || restore_blocks(c, c, &blocks).unwrap_or_else(|| c.clone());
@@ -171,7 +270,10 @@ pub(crate) fn polish_chunks(
             }
             // 첫 조각부터 실패하면 엔진·서버 문제로 보고 멈춘다
             Err(e) if sent == 1 => return (md.to_string(), Some(e)),
-            Err(_) => None,
+            Err(e) => {
+                failed = (failed.0 + 1, e);
+                None
+            }
         };
         out.push(polished.unwrap_or_else(|| {
             kept += 1;
@@ -182,22 +284,45 @@ pub(crate) fn polish_chunks(
         eprintln!("llm-stats sent={sent} kept={kept}");
     }
     let text = restore_images(&out.join("\n\n"), &images);
-    let warn =
-        (kept > 0).then(|| format!("{label}: {sent}개 조각 중 {kept}개는 낱말이 바뀌어 원문을 씀"));
+    let (failed, reason) = failed;
+    let changed = kept - failed;
+    let mut why = Vec::new();
+    if changed > 0 {
+        why.push(format!("{changed}개는 낱말이 바뀌어 원문을 씀"));
+    }
+    if failed > 0 {
+        why.push(format!("{failed}개는 답을 받지 못해 원문을 씀 ({reason})"));
+    }
+    let warn = (kept > 0).then(|| format!("{label}: {sent}개 조각 중 {}", why.join(", ")));
     (text, warn)
 }
 
-struct LocalClient {
+enum Service {
+    /// 사용자가 띄운 OpenAI 호환 서버
+    Local { base: String },
+    /// `effort`: 생각을 끄거나 가장 낮추는 값
+    OpenRouter { effort: &'static str },
+}
+
+struct ChatClient {
+    service: Service,
     url: String,
-    base: String,
     model: String,
     key: Option<String>,
     /// 생각 모드 끄기 요청을 보낼지. 서버가 거절하면 끈다.
     no_think: bool,
 }
 
-impl LocalClient {
+impl ChatClient {
+    fn label(&self) -> &'static str {
+        match self.service {
+            Service::Local { .. } => "로컬 LLM",
+            Service::OpenRouter { .. } => "OpenRouter",
+        }
+    }
+
     fn polish_chunk(&mut self, chunk: &str) -> Result<String, String> {
+        let label = self.label();
         loop {
             let mut body = json!({
                 "model": self.model,
@@ -208,28 +333,38 @@ impl LocalClient {
                     { "role": "user", "content": chunk },
                 ],
             });
-            if self.no_think {
-                // Gemma 4 는 생각 모드가 켜져 있으면 5~8배 느리다. 결과 품질은 같았다.
-                // LM Studio·Ollama 는 reasoning_effort, llama-server 는 chat_template_kwargs 를 본다.
-                body["reasoning_effort"] = json!("none");
-                body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+            match self.service {
+                Service::Local { .. } if self.no_think => {
+                    // Gemma 4 는 생각 모드가 켜져 있으면 5~8배 느리다. 결과 품질은 같았다.
+                    // LM Studio·Ollama 는 reasoning_effort, llama-server 는 chat_template_kwargs 를 본다.
+                    body["reasoning_effort"] = json!("none");
+                    body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+                }
+                Service::Local { .. } => {}
+                Service::OpenRouter { effort } => {
+                    // 보낸 글을 저장할 수 있는 제공자는 뺀다
+                    body["provider"] = json!({ "data_collection": "deny" });
+                    if self.no_think {
+                        body["reasoning"] = json!({ "effort": effort });
+                    }
+                }
             }
             let mut req = agent(600).post(&self.url);
             if let Some(k) = &self.key {
                 req = req.header("Authorization", &format!("Bearer {k}"));
             }
-            let mut resp = req.send_json(&body).map_err(|e| {
-                format!(
-                    "로컬 LLM 연결 실패 ({}): {} 에 서버가 떠 있는지 확인",
-                    err_kind(&e),
-                    self.base
-                )
+            let mut resp = req.send_json(&body).map_err(|e| match &self.service {
+                Service::Local { base } => format!(
+                    "로컬 LLM 연결 실패 ({}): {base} 에 서버가 떠 있는지 확인",
+                    err_kind(&e)
+                ),
+                Service::OpenRouter { .. } => format!("OpenRouter 연결 실패 ({})", err_kind(&e)),
             })?;
             let status = resp.status().as_u16();
             let v: Value = resp
                 .body_mut()
                 .read_json()
-                .map_err(|_| format!("로컬 LLM 다듬기 실패: HTTP {status}"))?;
+                .map_err(|_| format!("{label} 다듬기 실패: HTTP {status}"))?;
             if status == 400 && self.no_think {
                 // 모르는 필드를 거절하는 서버면 빼고 다시 보낸다
                 self.no_think = false;
@@ -243,18 +378,18 @@ impl LocalClient {
                     .chars()
                     .take(200)
                     .collect::<String>();
-                return Err(format!("로컬 LLM 다듬기 실패: HTTP {status} {msg}"));
+                return Err(format!("{label} 다듬기 실패: HTTP {status} {msg}"));
             }
             let choice = &v["choices"][0];
             if choice["finish_reason"]
                 .as_str()
                 .is_some_and(|r| r != "stop")
             {
-                return Err("로컬 LLM 답이 중간에 끊김".into());
+                return Err(format!("{label} 답이 중간에 끊김"));
             }
             let text = strip_fence(choice["message"]["content"].as_str().unwrap_or(""));
             if text.trim().is_empty() {
-                return Err("로컬 LLM 결과가 비어 원문을 씀".into());
+                return Err(format!("{label} 결과가 비어 원문을 씀"));
             }
             return Ok(text);
         }
@@ -609,6 +744,131 @@ mod tests {
         });
         assert_eq!(super::preflight("local", Some(&url)), None);
         h.join().unwrap();
+    }
+
+    /// 요청을 차례로 받아 정해 둔 답을 주고, 받은 요청(머리줄과 본문)을 돌려주는 서버
+    fn mock(
+        answers: Vec<(u16, serde_json::Value)>,
+    ) -> (
+        String,
+        std::thread::JoinHandle<Vec<(String, serde_json::Value)>>,
+    ) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/api/v1", l.local_addr().unwrap());
+        let h = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for (status, answer) in answers {
+                let (s, _) = l.accept().unwrap();
+                let mut r = BufReader::new(s);
+                let (mut head, mut len) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(n) = lower.strip_prefix("content-length:") {
+                        len = n.trim().parse().unwrap();
+                    }
+                    head += &line;
+                }
+                let mut body = vec![0; len];
+                r.read_exact(&mut body).unwrap();
+                seen.push((head, serde_json::from_slice(&body).unwrap()));
+                let a = answer.to_string();
+                write!(
+                    r.get_mut(),
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{a}",
+                    a.len()
+                )
+                .unwrap();
+            }
+            seen
+        });
+        (base, h)
+    }
+
+    fn answer(text: &str) -> (u16, serde_json::Value) {
+        let v = serde_json::json!({
+            "choices": [{ "finish_reason": "stop", "message": { "content": text } }]
+        });
+        (200, v)
+    }
+
+    #[test]
+    fn openrouter_names() {
+        use super::openrouter_id;
+        assert_eq!(
+            openrouter_id("openrouter/z-ai/glm-5.3-flash"),
+            Some("z-ai/glm-5.3-flash")
+        );
+        assert_eq!(
+            openrouter_id("openrouter/"),
+            Some(super::OPENROUTER_MODELS[0].id)
+        );
+        assert_eq!(openrouter_id("google/gemma-4-e2b"), None);
+        assert_eq!(openrouter_id("가나다라마바사"), None);
+    }
+
+    #[test]
+    fn openrouter_request_and_word_guard() {
+        let (base, h) = mock(vec![answer("# 제목\n\n본문 글"), answer("다른 글")]);
+        let id = "z-ai/glm-5.3-flash";
+        let mut c = super::openrouter_client(&base, id, "test-key".into());
+        let mut polish = |md| super::polish_chunks(md, "OpenRouter", |t| c.polish_chunk(t));
+        let (ok, warn) = polish("제목\n\n본문 글");
+        assert!(ok.starts_with("# 제목"), "{ok}");
+        assert_eq!(warn, None);
+        // 낱말이 바뀐 답은 쓰지 않는다
+        let (kept, warn) = polish("제목\n\n본문 글");
+        assert_eq!(kept.trim(), "제목\n\n본문 글");
+        assert!(warn.unwrap().contains("낱말이 바뀌어"));
+
+        let seen = h.join().unwrap();
+        let (head, body) = &seen[0];
+        assert!(head.starts_with("POST /api/v1/chat/completions "), "{head}");
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("authorization: bearer test-key")
+        );
+        assert_eq!(body["model"], id);
+        assert_eq!(body["reasoning"]["effort"], "low");
+        assert_eq!(body["provider"]["data_collection"], "deny");
+        assert!(body.get("chat_template_kwargs").is_none());
+    }
+
+    #[test]
+    fn openrouter_drops_reasoning_when_refused() {
+        let refused = serde_json::json!({ "error": { "message": "Reasoning is mandatory" } });
+        let (base, h) = mock(vec![(400, refused), answer("글")]);
+        let mut c = super::openrouter_client(&base, "some/other-model", "k".into());
+        assert_eq!(c.polish_chunk("글").unwrap(), "글");
+        let seen = h.join().unwrap();
+        assert_eq!(seen[0].1["reasoning"]["effort"], "none");
+        assert!(seen[1].1.get("reasoning").is_none());
+        assert_eq!(seen[1].1["provider"]["data_collection"], "deny");
+    }
+
+    #[test]
+    fn failed_chunk_reports_reason() {
+        let md = format!("{}\n\n{}", "가 ".repeat(1500), "나 ".repeat(1500));
+        let mut n = 0;
+        let (out, warn) = super::polish_chunks(&md, "OpenRouter", |c| {
+            n += 1;
+            if n == 1 {
+                Ok(c.into())
+            } else {
+                Err("HTTP 402".into())
+            }
+        });
+        assert!(out.contains('나'));
+        let warn = warn.unwrap();
+        assert!(
+            warn.contains("HTTP 402") && !warn.contains("낱말이"),
+            "{warn}"
+        );
     }
 
     #[test]

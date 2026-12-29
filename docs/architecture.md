@@ -53,10 +53,11 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 | 모델 값 | 백엔드 |
 |---|---|
 | `gemini*` | Gemini REST, 문서 통째로 보냄. 키는 `GEMINI_API_KEY` |
+| `openrouter/<ID>` | OpenRouter `/chat/completions`. 키는 `OPENROUTER_API_KEY`. 생각은 모델이 받는 가장 낮은 단계로 보내고, 400 이면 빼고 다시 보낸다 |
 | `embedded`, `*.gguf` | `embedded::polish` |
 | 그 밖(`local`, 빈 값 포함) | OpenAI 호환 `/v1/chat/completions`. `local`·빈 값이면 `N2MD_LLM_MODEL` |
 
-로컬 서버와 내장 엔진은 `polish_chunks` 를 함께 쓴다.
+로컬 서버, OpenRouter, 내장 엔진은 `polish_chunks` 를 함께 쓴다.
 
 1. 그림 데이터 URL(`](data:...)`)을 `](n2md-img-N)` 로 바꿔 둔다.
 2. 문서를 `N2MD_LLM_CHUNK`(2500자) 안팎으로 나눈다. 코드 울타리 안에서는 자르지 않는다. 표 줄(`|` 로 시작)과 그림이 있는 덩어리는 보내지 않고 `[n2md-block-N]` 자리표만 남겨 앞뒤 글이 이어지게 한다.
