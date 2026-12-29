@@ -894,20 +894,22 @@ fn dl_start(ui: &AppWindow, p: Poster) {
     log(ui, &format!("모델 받기 시작: {} ({})", M.title, M.url));
     std::thread::spawn(move || {
         let mut last = -1i64;
-        let t0 = std::time::Instant::now();
-        // 이어받을 때 이미 있던 몫은 속도에 넣지 않는다
-        let mut base = None;
+        // 속도의 기준: 단계, 그 단계를 시작할 때 이미 있던 몫(이어받기), 시작 시각
+        let mut base = ("", 0, std::time::Instant::now());
         let r = download_model(&M, |pr| {
             let (stage, done, total) = match pr {
                 Progress::Download { done, total } => ("받는 중", done, total),
                 Progress::Verify { done, total } => ("sha256 확인 중", done, total),
             };
-            let base = *base.get_or_insert(done);
+            if base.0 != stage {
+                base = (stage, done, std::time::Instant::now());
+            }
             let pct = (done * 1000 / total.max(1)) as i64;
             if pct != last {
                 last = pct;
-                let speed =
-                    done.saturating_sub(base) as f64 / t0.elapsed().as_secs_f64().max(0.1) / 1e6;
+                let speed = done.saturating_sub(base.1) as f64
+                    / base.2.elapsed().as_secs_f64().max(0.1)
+                    / 1e6;
                 p.send(Msg::Dl(
                     done as f32 / total as f32,
                     format!(
