@@ -10,7 +10,7 @@ HWP·PDF·Office 문서를 Markdown 으로 바꾸는 n2md(Rust+Slint 판)의 디
 - **강조는 둘로 나눈다.** 글자·테두리·링크는 `accent`, 흰 글자를 얹는 바탕은 `accent-bg`. 다크에서 두 값이 다르다.
 - **로그는 접어 둔다.** 진행은 아래 동작줄의 얇은 막대와 한 줄 요약으로 보이고, 로그는 서랍으로 연다.
 
-## 화면 골격 (760 × 640)
+## 화면 골격 (기본 창 800 × 680)
 
 | 영역 | 높이 | 내용 |
 |---|---|---|
@@ -25,7 +25,7 @@ HWP·PDF·Office 문서를 Markdown 으로 바꾸는 n2md(Rust+Slint 판)의 디
 - **파일 목록**: 머리 44px(제목 `section` + 개수 `caption`, 오른쪽 "＋ 추가"·"비우기" 보조 버튼). 줄 `size-table-row` 40, 파일 이름 뒤에 경로를 `text-faint` 로. 오른쪽 끝에 상태 글자와 삭제 ✕(hover 시 `error-soft` 바탕, `error` 글자).
 - **옵션 행**: 높이 `size-row` 48. 왼쪽 88px 이름(`text-dim`, 12px), 가운데 값, 오른쪽 끝에 스위치나 "변경" 링크(`accent`).
 - **스위치**: 44 × 26, 손잡이 20 흰색. 켜짐 `accent-bg`, 꺼짐 `off`.
-- **확장자**: 옵션 행 안에 `accent-soft` 바탕 칩 6개까지, 나머지는 `+N` 칩(`raised`). "변경"으로 팝업에서 고른다.
+- **확장자**: 옵션 행 안에 `accent-soft` 바탕 칩 8개까지, 나머지는 `+N` 칩(`raised`). "변경"으로 팝업에서 고른다.
 - **주 버튼**: `accent-bg`, hover `accent-bg-hover`, 글자 `on-accent`, 모서리 `radius-md`. 화면 폭을 다 쓰지 않는다.
 - **끌어 놓기 영역**: `line-strong` 1.5px 점선, 모서리 `radius-card`. 가운데 48px `accent-soft` 아이콘 + 안내 + "파일 추가".
 

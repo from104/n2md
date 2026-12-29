@@ -17,7 +17,7 @@ cargo fmt --check
 - `n2md-core` 통합 테스트: 형식별 변환(csv, docx, epub, html, hwp·hwpx, 최소 hwpx, odt, pdf, pptx, rtf, 한글 txt, xlsx).
 - `n2md-cli`: URL 에서 출력 파일 이름 만들기.
 
-LLM 다듬기와 모델 받기는 네트워크·모델 파일이 필요해 단위 테스트에 넣지 않았다. 아래 수동 검증으로 확인한다.
+OpenRouter 요청과 응답 처리는 모의 서버로 시험한다. 실제 모델로 다듬기와 모델 받기는 네트워크·모델 파일이 필요해 단위 테스트에 넣지 않았다. 아래 수동 검증으로 확인한다.
 
 ## Python 판과 결과 비교
 
@@ -75,15 +75,10 @@ XDG_CONFIG_HOME=/tmp/n2md-cfg XDG_DATA_HOME=/tmp/n2md-dl HOME=/tmp/n2md-dl \
 | `N2MD_LOG=1` | 로그 서랍을 연 채로 시작 |
 | `N2MD_EXTS=1` | 확장자 고르기 팝업을 연 채로 시작 |
 | `N2MD_DEBUG=1` | 끌어 놓기 이벤트와 결과 열기 경로를 stderr 로 출력 |
+| `N2MD_GEMINI_BASE` | Gemini 주소를 모의 서버로 바꿈 |
 | `XDG_CONFIG_HOME` | 설정 파일 위치를 옮겨 실제 설정을 건드리지 않음 |
 
 Xwayland 창은 `xdotool` 로 마우스를 옮길 수 없는 경우가 있어 클릭 대신 위 변수로 상태를 만든다. 화면은 `import -window <창 id>` 로 찍는다. Xvfb 에서는 `xdotool` 클릭이 동작한다. 결과 열기는 `PATH` 앞에 인자만 기록하는 가짜 `xdg-open` 을 두고 시험한다.
-
-## Python 판 테스트 (레거시)
-
-```bash
-python -m pytest tests/ -v
-```
 
 ## 키 보관 시험
 
@@ -92,3 +87,29 @@ cargo test -p n2md-core --lib -- --ignored key_store   # 실제 보안 저장소
 ```
 
 기본 `cargo test` 에서는 건너뛴다. `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent` 를 붙이면 저장소가 없는 상태가 되고 `Session` 이 나오며 실패하는 것이 정상이다.
+
+## 실기 시험
+
+릴리스 전에 배포 파일을 깨끗한 환경에서 띄운다. 확인 목록은 [releasing.md](releasing.md#태그-전-확인).
+
+| 환경 | 드러나는 것 |
+|---|---|
+| 새로 설치한 Windows 11 가상 머신 | VC++ 런타임·Vulkan 로더 없음, Tesseract 없음 |
+| Docker Fedora + Xvfb | `libxkbcommon-x11` 없음, 자모만 있는 글꼴(Droid Sans Fallback)이 먼저 뽑힘 |
+| Docker Ubuntu·Debian + Xvfb | X11 보조 라이브러리와 Secret Service 없음 |
+
+- 속도는 CI 가 만든 Windows 판으로만 잰다. 리눅스에서 교차 빌드한 판은 llama.cpp 에 AVX2 가 빠져 몇 배 느리다.
+- 가짜 API 키로 시험할 때는 외부 접속을 막는다(`docker run --network none`, Windows 방화벽 규칙).
+- 창 너비 660 에서도 단추가 창 밖으로 나가지 않는지 본다.
+
+2026-12-29 에 세 배포판과 Windows 가상 머신에서 시험해 결함 9건을 고쳤다. 고친 내용은 [CHANGELOG](../CHANGELOG.md), 남은 확인은 [releasing.md](releasing.md#다음-판에서-아직-확인하지-않은-것).
+
+## 스크린샷
+
+`docs/screenshots/` 의 `rust-*.png` 는 라이트 테마, 기본 창 크기, `SLINT_SCALE_FACTOR=2` 로 Xvfb 에서 찍는다. 글꼴은 Noto Sans CJK KR 을 쓴다. 실제 사용자 경로가 보이지 않게 `HOME` 과 문서 폴더를 `/tmp` 아래에 둔다. `rust-dnd-x11.png`, `compare-*.png`, `slint-prototype.png` 는 개발 기록이라 다시 찍지 않는다.
+
+## Python 판 테스트 (레거시)
+
+```bash
+python -m pytest tests/ -v
+```

@@ -18,7 +18,7 @@ rust/                       Cargo 워크스페이스
   n2md-cli/src/main.rs      convert, model-download
   packaging/                AppImage 스크립트, Flatpak, 데스크톱 항목, Slint 라이선스 원문
   COMPARE.md                Python 판 비교, LLM·OCR 실측
-docs/                       architecture.md, building.md, testing.md, history/, screenshots/
+docs/                       usage.md(사용 안내), architecture.md, building.md, testing.md, releasing.md, design/, history/, screenshots/
 .github/workflows/rust-release.yml   Linux AppImage·Windows zip (GPU 판)
 ```
 

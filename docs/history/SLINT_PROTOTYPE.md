@@ -2,6 +2,8 @@
 
 2026-12-20, gofu (Ubuntu, GNOME Wayland, HiDPI 2x), Python 3.14.4, slint 1.19.1b1, PyInstaller 6.22.3.
 
+시제품 화면은 [slint-prototype.png](../screenshots/slint-prototype.png), 이후 PySide6 판과 Rust 판을 견준 화면은 [단일 파일](../screenshots/compare-qt-rust-single.png)과 [폴더 일괄](../screenshots/compare-qt-rust-folder.png).
+
 ## 파일
 
 | 파일 | 내용 |

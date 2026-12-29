@@ -4,7 +4,7 @@ Rust 워크스페이스 `rust/` 는 크레이트 세 개로 나뉜다.
 
 | 크레이트 | 바이너리 | 내용 |
 |---|---|---|
-| `n2md-core` | (라이브러리) | 변환기, 확장자 매핑, 저장 위치 처리, LLM 다듬기, 내장 엔진, 모델 받기 |
+| `n2md-core` | (라이브러리) | 변환기, 확장자 매핑, 저장 위치 처리, LLM 다듬기, 내장 엔진, 모델 받기, API 키 보관 |
 | `n2md-gui` | `n2md-gui` | Slint GUI. `src/main.rs`(상태·이벤트), `ui/app.slint`(화면) |
 | `n2md-cli` | `n2md` | clap CLI. `convert`, `model-download` |
 
@@ -24,7 +24,7 @@ pub trait Converter: Send + Sync {
 - `get_converter(ext)`: 소문자 확장자(`.pdf` 등)를 정적 변환기에 잇는다. URL 은 `is_url` 로 가려 HTML 변환기로 보낸다.
 - `convert_file(input, output_dir, base_input_dir, keep_tree, opts)`: 변환하고 `<이름>.md` 로 저장한 뒤 저장한 경로를 돌려준다. 폴더 일괄 변환은 `base_input_dir`·`keep_tree` 로 하위 폴더 구조를 따라 저장한다. 같은 이름이 있으면 `unique_path` 가 `<이름> (1).md` 를 고른다(GUI 경로). CLI 는 출력 파일을 그대로 쓴다.
 - `collect_files(dir, exts, recursive)`: 폴더 일괄 변환용 파일 목록. 확장자 비교는 대소문자를 가리지 않는다.
-- `SUPPORTED_EXTENSIONS`: GUI 확장자 목록. `.txt`·`.tiff`·`.bmp` 는 CLI 에서만 변환한다.
+- `SUPPORTED_EXTENSIONS`: GUI 의 파일 고르기 필터와 폴더 일괄 확장자 목록. `.txt`·`.tiff`·`.bmp` 는 여기에 없고 `get_converter` 만 안다. CLI 와 GUI 단일 파일(끌어 놓기, "모든 파일")에서 변환된다.
 - `ConvertOptions { model, llm_url, warnings }`: `model` 이 있으면 변환 뒤 다듬는다. `warnings` 를 주면 경고를 거기에 모으고(GUI 로그), 없으면 stderr 로 낸다(CLI).
 
 `convert/` 아래 모듈:
@@ -36,7 +36,7 @@ pub trait Converter: Send + Sync {
 | `odt.rs` | `.odt` | `content.xml` 의 제목·문단·목록·표 (zip, quick-xml) |
 | `rtf.rs` | `.rtf` | striprtf 방식, `\ansicpg`·`\uN` 처리 (encoding_rs) |
 | `pdf.rs` | `.pdf` | unpdf 0.57.1. 쪽당 글자 20자 미만이면 300dpi 로 그려 OCR. 2열 표로 잘못 잡힌 글머리표 목록을 목록으로 되돌린다. 64px 이상 그림을 `<이름>_images/<파일명>-<쪽-1>-<번호>.png` 로 저장 |
-| `ocr.rs` | 이미지, 스캔 PDF | 시스템 `tesseract` 실행 파일 호출. 설치된 언어 전부(`osd` 제외) 사용 |
+| `ocr.rs` | 이미지, 스캔 PDF | 시스템 `tesseract` 실행 파일 호출. 언어는 `N2MD_OCR_LANG`, 없으면 `kor+eng` 중 설치된 것. 한국어 언어팩이 없으면 결과 앞에 안내를 붙인다 |
 | `llm.rs` | (후처리) | 다듬기 백엔드 고르기, 조각 나누기, 결과 검사 |
 | `embedded.rs` | (후처리) | 내장 llama.cpp 엔진, 모델 찾기, 모델 받기 |
 
@@ -52,12 +52,12 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 
 | 모델 값 | 백엔드 |
 |---|---|
-| `gemini*` | Gemini REST, 문서 통째로 보냄. 키는 `GEMINI_API_KEY` |
+| `gemini*` | Gemini REST. 표·그림을 포함한 문서를 통째로 보내고 답을 검사 없이 쓴다. 지시문도 다르다(`prompt`). 키는 `GEMINI_API_KEY` |
 | `openrouter/<ID>` | OpenRouter `/chat/completions`. 키는 `apikey.rs` 가 보안 저장소, `OPENROUTER_API_KEY` 순으로 찾음. 생각은 모델이 받는 가장 낮은 단계로 보내고, 400 이면 빼고 다시 보낸다 |
 | `embedded`, `*.gguf` | `embedded::polish` |
 | 그 밖(`local`, 빈 값 포함) | OpenAI 호환 `/v1/chat/completions`. `local`·빈 값이면 `N2MD_LLM_MODEL` |
 
-로컬 서버, OpenRouter, 내장 엔진은 `polish_chunks` 를 함께 쓴다.
+로컬 서버, OpenRouter, 내장 엔진은 `polish_chunks` 를 함께 쓴다. 낱말·링크 검사는 여기에 있으므로 Gemini 에는 적용되지 않는다.
 
 1. 그림 데이터 URL(`](data:...)`)을 `](n2md-img-N)` 로 바꿔 둔다.
 2. 문서를 `N2MD_LLM_CHUNK`(2500자) 안팎으로 나눈다. 코드 울타리 안에서는 자르지 않는다. 표 줄(`|` 로 시작)과 그림이 있는 덩어리는 보내지 않고 `[n2md-block-N]` 자리표만 남겨 앞뒤 글이 이어지게 한다.
@@ -75,7 +75,7 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 - 모델 찾기: `.gguf` 경로가 주어지면 그 파일, 아니면 `N2MD_LLM_GGUF`, `data_dir()/models`, LM Studio 폴더 두 곳을 깊이 3까지 뒤진다. `mmproj` 는 뺀다. gemma-4-e2b, q3_k_m, q4_k_m 순으로 먼저 고른다.
 - 백엔드는 처음 한 번 만들고 로그를 끈다. 조각마다 새 문맥(8192 토큰)을 만들고 탐욕 표집으로 입력 길이의 1.5배+64 토큰까지 생성한다.
 - 스레드: `N2MD_LLM_THREADS`, 기본 논리 코어의 절반(1~8). 논리 코어를 모두 쓰면 하이퍼스레딩 CPU 에서 수십 배 느려졌다.
-- GPU 층: `N2MD_LLM_GPU_LAYERS`, Vulkan 판 기본 999. 찾은 GPU 가 모두 내장 그래픽이면 0(UHD 630 실측에서 CPU 가 빨랐다). Vulkan 장치가 없으면 llama.cpp 가 CPU 로 돈다.
+- GPU 층: `N2MD_LLM_GPU_LAYERS`, Vulkan 판 기본 999. 찾은 GPU 가 모두 내장 그래픽이면 0(UHD 630 에서 `N2MD_LLM_GPU_LAYERS` 로 비교해 CPU 가 빨랐다, `building.md`). Vulkan 장치가 없으면 llama.cpp 가 CPU 로 돈다.
 - 대화 틀: Gemma 4 는 llama.cpp 내장 틀 목록에 없어 `<|turn>system … <turn|>` 형식을 직접 만든다. 생각 블록 틀(Qwen3 등)은 빈 생각 블록을 붙여 끈다. 출력의 `<|channel>…<channel|>`, `<think>…</think>`, 코드 울타리는 지운다.
 - 기능 없이 빌드하면 `polish` 는 원문과 "내장 엔진 없음" 경고를 돌려준다.
 
@@ -86,12 +86,22 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 - `existing_model(spec)`: 이름·크기가 같은 파일이 받는 곳이나 LM Studio 폴더에 있으면 그 경로.
 - `free_space`: Unix `statvfs`, Windows `GetDiskFreeSpaceExW`.
 
+### API 키 보관 (`apikey.rs`)
+
+- keyring 크레이트로 Windows 자격 증명 관리자와 Linux Secret Service 에 둔다. 서비스 이름 `n2md`, 항목 `openrouter-api-key`.
+- 읽는 순서는 저장소, `OPENROUTER_API_KEY`. 저장소를 쓸 수 없으면 프로세스 메모리에만 두고 `KeySource::Session` 을 돌려준다.
+- 저장소가 잠금 해제 창을 띄우며 기다릴 수 있어 화면 스레드에서 부르지 않는다.
+- 설정 파일·로그·오류 문구에 키를 쓰지 않는다. Gemini 키는 환경변수로만 받는다.
+
 ## n2md-gui
 
 - `ui/app.slint`: 머리줄(앱 아이콘, 단일 파일·폴더 일괄 세그먼트, 테마·정보 단추), `FileArea`(빈 목록은 끌어 놓기 영역), `OptionsCard`(저장 위치·LLM 다듬기·확장자·하위 폴더 설정 행, LLM 을 켜면 엔진 설정 행이 펼쳐진다), 아래 동작줄, 로그 서랍, 확장자 고르기 팝업. 색·모서리는 `Theme` 전역(UNIM 디자인 토큰), 규칙은 `docs/design/system/README.md`.
 - `src/main.rs`: 목록 모델(`VecModel`)을 스레드 지역 `State` 에 두고 작업 스레드는 `Poster` 로 `Msg` 를 보내 `slint::invoke_from_event_loop` 에서 화면을 고친다. 변환·모델 받기 모두 이 방식이다.
 - 변환 대상: `Scope`(`Auto` 대기 항목, 없으면 전체 · `All` 전체 · `One` 한 줄). 다듬기 엔진이 없어 보류한 대상은 `State.held` 에 두고 "다듬지 않고 변환"이 이어받는다.
-- 설정: `settings.json` 에 LLM 카드 값만 저장한다. API 키는 저장하지 않는다.
+- 설정: `settings.json` 에 LLM 카드 값만 저장한다. 변환을 시작할 때와 창을 닫을 때 쓴다. API 키는 넣지 않는다. 0.2.0 이 저장한 옛 기본값(로컬 서버, `gemini-2.5-flash`)은 읽을 때 새 기본값으로 바꾼다.
+- 완료 문구: `done_status` 가 성공 수와 경고 수를 낸다. 경고는 `ConvertOptions.warnings` 에 모아 로그로 보낸다.
+- 결과 열기: 줄마다 저장한 경로를 절대 경로로 들고 있다가 시스템 기본 앱으로 연다.
+- 글꼴: Linux 는 `prefer_korean_font` 가 설치된 한글 글꼴을 기본 글꼴 맨 앞에 둔다. 자모만 있는 글꼴이 먼저 뽑히면 받침 없는 글자가 풀려 보인다.
 - 끌어 놓기: `slint::winit_030::WinitWindowAccessor::on_winit_window_event` 로 winit `DroppedFile` 을 받는다. winit 0.30 은 Wayland 끌어 놓기가 없어 Linux Wayland 세션에서는 시작할 때 `WAYLAND_DISPLAY` 를 지워 Xwayland 로 띄운다.
 - 창 아이콘은 `rust/packaging/n2md.png` 를 바이너리에 넣는다.
 

@@ -1,4 +1,6 @@
-# 빌드·패키징·릴리스
+# 빌드·패키징
+
+릴리스 절차와 CI 는 [releasing.md](releasing.md).
 
 ## 준비
 
@@ -85,7 +87,7 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 | CPU 3스레드 | 85.5초 |
 | CPU 8스레드 | 5분 안에 끝나지 않아 중단 |
 
-찾은 GPU 가 모두 내장 그래픽이면 기본으로 CPU 를 쓴다. 잰 PC 는 한 대뿐이라 더 새로운 내장 그래픽에서는 GPU 가 빠를 수 있다. 그때는 `N2MD_LLM_GPU_LAYERS=999` 로 바꾼다. `N2MD_LLM_STATS=1` 이면 쓴 층 수(`gpu_layers`)를 출력한다.
+표의 값은 `N2MD_LLM_GPU_LAYERS` 와 `N2MD_LLM_THREADS` 를 직접 바꿔 쟀다. 이 결과에 따라 찾은 GPU 가 모두 내장 그래픽이면 기본으로 CPU 를 쓴다. 잰 PC 는 한 대뿐이라 더 새로운 내장 그래픽에서는 GPU 가 빠를 수 있다. 그때는 `N2MD_LLM_GPU_LAYERS=999` 로 바꾼다. `N2MD_LLM_STATS=1` 이면 쓴 층 수(`gpu_layers`)를 출력한다.
 
 ## 패키징
 
@@ -99,7 +101,7 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 ### Windows 런타임
 
 - `rust/.cargo/config.toml` 이 MSVC 대상에 `crt-static` 과 `LLAMA_STATIC_CRT=1` 을 준다. 없으면 `VCRUNTIME140.dll`·`MSVCP140.dll` 이 필요해서 Visual C++ 재배포 패키지가 없는 PC 에서 0xC0000135 로 시작하지 못한다.
-- CI 러너와 개발 PC 에는 런타임이 깔려 있어 실행 시험으로는 드러나지 않는다. 배포 빌드가 실행 파일에서 두 DLL 이름을 찾으면 실패하게 했다.
+- CI 러너와 개발 PC 에는 런타임이 깔려 있어 실행 시험으로는 드러나지 않는다. 그래서 CI 는 실행 파일에 두 DLL 이름이 있으면 실패한다.
 - cargo 는 실행 위치에서 `.cargo/config.toml` 을 찾으므로 `rust/` 안에서 빌드한다.
 
 ### AppImage
@@ -113,7 +115,7 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 - 런타임: [AppImage type2-runtime](https://github.com/AppImage/type2-runtime/releases) 의 `runtime-x86_64`. 없으면 `appimagetool` 을 쓴다.
 - `FEATURES` 기본값이 GPU 판이다. `FEATURES=` (빈 값)이면 내장 엔진 없는 판, `SKIP_BUILD=1` 이면 이미 빌드한 바이너리로 묶기만 한다. `PROFILE` 기본 `dist`.
 - `AppRun`: 첫 인자가 `convert`·`model-download`·`help`·`--help`·`--version` 이면 CLI, 아니면 GUI.
-- 결과 46.4MB (zstd squashfs).
+- 0.2.0 배포 파일은 48.7MB (zstd squashfs).
 
 #### Vulkan 로더를 넣는 이유
 
@@ -133,6 +135,8 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 ### Windows
 
 - CI 의 MSVC 빌드가 정식 경로다. llama-cpp-sys-2 의 Windows 분기는 `VULKAN_SDK/Lib/vulkan-1.lib` 를 링크하므로 Vulkan SDK 가 필요하다.
+- MSI 는 WiX 3 로 만든다(`packaging/n2md.wxs`): `n2md-gui.exe`, `n2md.exe`, `vulkan-1.dll`, 라이선스 파일, 시작 메뉴 바로 가기, 시스템 PATH. `UpgradeCode` 와 컴포넌트 GUID 는 바꾸지 않는다. 0.2.0 배포 파일은 56.9MB.
+- `n2md-gui.exe` 의 아이콘(`packaging/n2md.ico`)과 제품 정보는 `n2md-gui/build.rs` 가 `winresource` 로 넣는다.
 - MSI 에 VulkanRT 의 `vulkan-1.dll` 과 라이선스를 넣는다. GPU 드라이버가 없는 PC(가상 머신 등)에서도 실행되게 하려는 것이다. exe 폴더가 먼저 검색되므로 이 로더가 쓰이고 드라이버는 레지스트리에서 찾는다.
 - 내장 엔진 없는 판은 리눅스에서 mingw-w64 로 크로스 빌드된다(`cargo build --profile dist --target x86_64-pc-windows-gnu`, GUI 30.0MB, CLI 21.7MB, Windows 시스템 DLL 만 씀). 실제 Windows 에서는 실행해 보지 않았다.
 
@@ -141,24 +145,6 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 - `VULKAN_SDK` 를 흉내 낸 폴더(시스템 Vulkan 헤더, SPIRV-Headers, VulkanRT `vulkan-1.dll` 로 만든 가져오기 라이브러리, `glslc`)를 주면 cmake `FindVulkan` 이 교차 빌드의 find-root 제한 때문에 라이브러리를 못 찾는다.
 - cmake 툴체인 파일(`CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_gnu`)로 `Vulkan_LIBRARY` 를 직접 주면 llama.cpp 와 셰이더까지 컴파일되지만 최종 링크에서 ggml 심볼(`ggml_add` 등)을 못 찾는다.
 - 그래서 Windows GPU 판은 CI 의 MSVC 빌드에 맡긴다.
-
-## 릴리스 (CI)
-
-`.github/workflows/rust-release.yml`
-
-- 실행 조건: 태그 `v*`(옛 이름 `rust-v*` 도) push, 수동 실행(`workflow_dispatch`), `rust/`·워크플로를 바꾼 PR.
-- Linux (ubuntu-22.04): 시스템 의존성 → Vulkan SDK 1.4.335.0 tarball → SPIRV-Headers(`vulkan-sdk-1.4.335.0` 태그) → AppImage 런타임 → `packaging/build_appimage.sh`.
-- Windows (windows-latest): Vulkan SDK 설치판(무인 설치) → VulkanRT 구성 요소 zip → SPIRV-Headers → MSVC 환경·Ninja → `cargo build --profile dist` GPU 판 → WiX 3 로 MSI(`packaging/n2md.wxs`: `n2md-gui.exe`, `n2md.exe`, `vulkan-1.dll`, 라이선스 파일, 시작 메뉴 바로 가기, 시스템 PATH) → 러너에서 무인 설치·`n2md --version`·제거 시험. `UpgradeCode` 와 컴포넌트 GUID 는 바꾸지 않는다. `n2md-gui.exe` 에는 `n2md-gui/build.rs` 가 `winresource` 로 아이콘(`packaging/n2md.ico`)을 넣는다.
-- release (태그일 때만): 두 산출물을 받아 `SHA256SUMS` 를 만들고 `CHANGELOG.md` 의 `## [<버전>]` 절을 본문으로 초안 릴리스를 만든다. 태그 버전과 `rust/Cargo.toml` 버전이 다르거나 CHANGELOG 에 그 절이 없으면 실패한다.
-- 태그가 아닌 실행의 산출물은 Actions artifact 로만 남는다.
-
-릴리스 절차:
-
-1. `rust/Cargo.toml` 의 워크스페이스 버전과 `rust/packaging/io.github.from104.n2md.metainfo.xml` 의 `<release>` 를 올리고 `cargo update -w` 로 `Cargo.lock` 을 맞춘다.
-2. 의존성이 바뀌었으면 `THIRD_PARTY_LICENSES.html` 을 다시 만든다(아래).
-3. `CHANGELOG.md` 에 `## [<버전>] <날짜>` 절을 쓰고 커밋한다.
-4. `git tag v<버전> && git push origin v<버전>`.
-5. Actions 가 끝나면 초안 릴리스의 AppImage 와 MSI 를 받아 `sha256sum -c SHA256SUMS` 로 확인하고 실행해 본 뒤 게시한다.
 
 ## 라이선스 목록
 

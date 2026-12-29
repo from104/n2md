@@ -1,4 +1,8 @@
-# Rust 변환기와 Python 판 비교 (2단계)
+# Rust 변환기와 Python 판 비교
+
+Rust 판을 만들면서 단계별로 잰 기록이다. 앞 단계의 "미검증"이나 "없음"이 뒤 단계에서 바뀐 곳은 그 자리에 적어 두었다. 현재 동작은 [architecture.md](../docs/architecture.md) 가 기준이다.
+
+## 변환 결과 (2단계)
 
 `examples/compare.rs` 로 측정했다. Rust 쪽은 Python 대체 경로 없이 돌렸다. 단어 일치는 기호를 뺀 단어 묶음의 Dice 계수다. R/P 는 Rust/Python 이다. 한글 샘플(보고서·발표 등)은 `.venv` 의 python-docx·python-pptx·openpyxl·odfpy·ebooklib 으로 만든 시험용 파일이다.
 
@@ -6,7 +10,7 @@
 |---|---|---|---|---|---|---|---|---|
 | hwp 예제.hwp | rhwp | 402ms | 5613ms | 1.00 | 391/391 | 0/0 | 9/9 | 0/0 |
 | hwpx 예제.hwpx | rhwp | 375ms | 2838ms | 1.00 | 391/391 | 0/0 | 9/9 | 0/0 |
-| sample_files/test.hwpx | rhwp | 실패 → 브리지 | 성공 | | | | | |
+| sample_files/test.hwpx | rhwp | 실패 → 브리지 (3단계부터 Rust 로 성공) | 성공 | | | | | |
 | 보고서.docx | markitdown | 10ms | 2950ms | 1.00 | 4/4 | 2/0 | 5/6 | 1/1 |
 | 발표.pptx | markitdown | 1ms | 2829ms | 0.70 | 3/0 | 3/6 | 0/0 | 1/0 |
 | 실적.xlsx | markitdown | 1ms | 2947ms | 0.88 | 7/7 | 2/2 | 0/0 | 0/0 |
@@ -62,9 +66,9 @@ unpdf 를 골랐다. 큰 표 문서의 정확도가 Python 판과 같고(82% / 8
 | test.pdf | 같은 글자 | | |
 | 보고서.pdf | 제목·굵게·목록·표 유지 | 목록 유지, 표 첫 행에 목록 줄이 섞임 | Rust 는 마지막 문단이 표 앞으로 감 |
 | 운영보고서.pdf (116쪽) | 표 행 82%, 약 0.1초 | 표 행 83%, 9.5초 | 비슷함 |
-| 스캔.pdf | 300dpi 로 그려 tesseract 호출 | 같은 방식 | gofu 에 tesseract 가 없어 글자 인식은 미검증. 그린 쪽 그림과 호출 인자(`stdout -l eng+kor`)는 가짜 tesseract 로 확인 |
+| 스캔.pdf | 300dpi 로 그려 tesseract 호출 | 같은 방식 | 이 단계에서는 가짜 tesseract 로 호출 인자만 확인. 실제 인식은 아래 "OCR (4단계)" |
 
-Python 판은 그림을 `<이름>_images/` 폴더에 PNG 로 저장하고 참조한다. Rust 판은 PDF 안 그림을 내보내지 않는다.
+Python 판은 그림을 `<이름>_images/` 폴더에 PNG 로 저장하고 참조한다. Rust 판은 이 단계에서 그림을 내보내지 않았고 4단계에서 넣었다(아래 "PDF 그림 내보내기").
 
 ## OCR (4단계, tesseract 5.5.0 + kor·eng)
 
