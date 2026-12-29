@@ -12,8 +12,10 @@
 
 use serde_json::{Value, json};
 
-/// Python 판 기본값(gemini-1.5-flash)은 Google 이 내렸다.
-pub const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+/// Gemini 기본 모델
+pub const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
+/// 예전 기본 모델. Google 이 사용 중단으로 돌렸고, 설정에 남아 있으면 새 기본값으로 바꾼다.
+pub const OLD_DEFAULT_MODEL: &str = "gemini-2.5-flash";
 
 fn prompt(md: &str) -> String {
     format!(
@@ -53,9 +55,9 @@ pub const OPENROUTER_MODELS: [OpenRouterModel; 5] = [
         effort: "none",
     },
     OpenRouterModel {
-        label: "Hydrogen",
-        id: "google/gemini-4-hydrogen",
-        effort: "low",
+        label: "Helium",
+        id: "google/gemini-helium",
+        effort: "minimal",
     },
     OpenRouterModel {
         label: "GLM Flash",

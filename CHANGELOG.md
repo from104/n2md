@@ -6,7 +6,7 @@
 
 ### 추가
 
-- LLM 다듬기 백엔드에 OpenRouter 추가: GUI 에서 Haiku·Luna·Hydrogen·GLM Flash·DeepSeek Flash 선택 또는 모델 ID 입력, CLI `--model openrouter/<모델 ID>`. 키는 `OPENROUTER_API_KEY` 환경변수
+- LLM 다듬기 백엔드에 OpenRouter 추가: GUI 에서 Haiku·Luna·Helium·GLM Flash·DeepSeek Flash 선택 또는 모델 ID 입력, CLI `--model openrouter/<모델 ID>`. 키는 `OPENROUTER_API_KEY` 환경변수
 - 다듬는 중 답을 받지 못한 조각 수와 까닭을 낱말이 바뀐 조각과 따로 표시
 - GUI 결과 열기: 끝난 줄에 "열기"(결과 파일을 시스템 기본 앱으로)와 "폴더"(저장 폴더) 추가, 줄을 눌러도 열림. 파일을 옮겼거나 연결된 앱이 없으면 상태 줄에 표시
 - GUI 다시 변환: 끝난 줄마다 "다시 변환", 모두 끝나면 큰 단추가 "다시 변환"으로 바뀌어 목록 전체를 지금 설정으로 변환, 새 항목이 섞이면 목록 위에 "모두 다시 변환" 표시. 이전 결과는 덮어쓰지 않음
@@ -14,6 +14,7 @@
 
 ### 변경
 
+- Gemini 기본 모델을 `gemini-2.5-flash`(Google 사용 중단)에서 `gemini-3.5-flash-lite` 로 교체. 저장된 설정의 예전 기본값도 바꿈
 - 내장 엔진이 내장 그래픽만 있는 PC 에서는 GPU 대신 CPU 를 사용. UHD 630 PC 에서 같은 글 120초에서 82초로 단축. `N2MD_LLM_GPU_LAYERS` 로 바꿀 수 있음
 - 다듬기 지시 변경: 내장 엔진과 로컬 서버가 앞뒤 맥락을 보고 제목·목록·문단을 정리. 표와 그림은 여전히 보내지 않고 자리만 알림. 낱말의 순서까지 검사
 - GUI 다듬기 기본 엔진을 로컬 서버에서 내장 엔진으로 변경. 0.2.0 이 저장한 설정은 다듬기가 꺼져 있고 서버 설정이 기본값 그대로일 때만 새 기본값으로 바꾼다

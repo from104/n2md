@@ -14,7 +14,9 @@ use std::cell::{OnceCell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use n2md_core::convert::llm::{OPENROUTER_MODELS, OPENROUTER_PREFIX};
+use n2md_core::convert::llm::{
+    DEFAULT_MODEL as GEMINI_DEFAULT, OLD_DEFAULT_MODEL, OPENROUTER_MODELS, OPENROUTER_PREFIX,
+};
 use n2md_core::{
     ConvertOptions, SUPPORTED_EXTENSIONS, collect_files, convert_file, python, truncate_path,
 };
@@ -591,7 +593,8 @@ fn load_settings(ui: &AppWindow) {
     if let Some(t) = text("model") {
         ui.set_llm_model(t);
     }
-    if let Some(t) = text("gemini_model") {
+    // 0.2.0 은 고르지 않아도 그때 기본값을 저장했다
+    if let Some(t) = text("gemini_model").filter(|t| t.trim() != OLD_DEFAULT_MODEL) {
         ui.set_gemini_model(t);
     }
     if let Some(t) = text("openrouter_model") {
@@ -632,9 +635,9 @@ fn llm_target(ui: &AppWindow) -> Option<(String, Option<String>)> {
     Some(match ui.get_llm_backend() {
         2 => (or(ui.get_llm_gguf(), "embedded"), None),
         1 => {
-            let m = or(ui.get_gemini_model(), "gemini-2.5-flash");
+            let m = or(ui.get_gemini_model(), GEMINI_DEFAULT);
             let ok = m.to_ascii_lowercase().starts_with("gemini");
-            (if ok { m } else { "gemini-2.5-flash".into() }, None)
+            (if ok { m } else { GEMINI_DEFAULT.into() }, None)
         }
         3 => {
             let id = or(ui.get_openrouter_model(), OPENROUTER_MODELS[0].id);

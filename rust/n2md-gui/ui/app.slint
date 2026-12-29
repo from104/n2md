@@ -921,7 +921,7 @@ component OptionsCard inherits Card {
                 y: (parent.height - self.height) / 2;
                 width: 180px;
                 text <=> root.gemini-model;
-                placeholder: "gemini-2.5-flash";
+                placeholder: "gemini-3.5-flash-lite";
             }
             Text {
                 horizontal-stretch: 1;
@@ -1021,7 +1021,7 @@ export component AppWindow inherits Window {
     callback start-raw();
     in-out property <string> llm-url: "http://localhost:11434/v1";
     in-out property <string> llm-model: "gemma4:e2b";
-    in-out property <string> gemini-model: "gemini-2.5-flash";
+    in-out property <string> gemini-model: "gemini-3.5-flash-lite";
     in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
     in property <[OrModel]> openrouter-models;
