@@ -33,6 +33,16 @@ pub fn korean_missing_message() -> String {
         .into()
 }
 
+/// 변환 결과에 OCR 안내가 들어 있으면 그 까닭. 결과 파일을 열지 않아도 알 수 있게 경고로 올린다.
+pub(crate) fn notice(md: &str) -> Option<&'static str> {
+    [
+        "Tesseract OCR 을 찾지 못해 글자를 읽지 않았다",
+        "Tesseract 에 한국어 언어팩(kor)이 없어 한글을 제대로 읽지 못한다",
+    ]
+    .into_iter()
+    .find(|t| md.contains(&format!("> **경고**: {t}")))
+}
+
 /// OCR 언어 고르기. 한국어를 앞에 두어야 한글 띄어쓰기가 맞는다(tesseract 는 앞 언어를 주 언어로 쓴다).
 /// `wanted` 는 `N2MD_OCR_LANG` 값(`kor+eng+jpn` 꼴)이고 설치된 것만 남긴다.
 /// 설치된 언어를 전부 켜면 느리고 오인식이 늘어서 기본은 `kor+eng` 만 쓴다.
@@ -231,6 +241,13 @@ impl Converter for Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notice_matches_messages() {
+        assert!(notice(&missing_message("a.png")).is_some_and(|n| n.contains("찾지 못해")));
+        assert!(notice(&korean_missing_message()).is_some_and(|n| n.contains("kor")));
+        assert_eq!(notice("Tesseract OCR 을 찾지 못해"), None);
+    }
 
     #[test]
     fn korean_first() {

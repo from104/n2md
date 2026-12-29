@@ -60,12 +60,12 @@ pub const OPENROUTER_MODELS: [OpenRouterModel; 5] = [
         effort: "minimal",
     },
     OpenRouterModel {
-        label: "GLM Flash",
+        label: "GLM",
         id: "z-ai/glm-5.3-flash",
         effort: "low",
     },
     OpenRouterModel {
-        label: "DeepSeek Flash",
+        label: "DeepSeek",
         id: "deepseek/deepseek-v4.1-flash",
         effort: "none",
     },

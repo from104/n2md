@@ -716,6 +716,7 @@ component OptionsCard inherits Card {
     in-out property <string> gemini-model;
     in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
+    in-out property <bool> openrouter-custom; // 목록에 없는 모델 ID 를 직접 적는다
     in property <[OrModel]> openrouter-models;
     in-out property <string> openrouter-key-input;
     in property <int> openrouter-key-state; // 0 없음, 1 보안 저장소, 2 이번 실행만, 3 환경변수
@@ -957,13 +958,14 @@ component OptionsCard inherits Card {
                 for m in root.openrouter-models: SegItem {
                     item-height: 26px;
                     text: m.label;
-                    active: root.openrouter-model == m.id;
-                    clicked => { root.openrouter-model = m.id; }
+                    active: !root.openrouter-custom && root.openrouter-model == m.id;
+                    clicked => { root.openrouter-custom = false; root.openrouter-model = m.id; }
                 }
+                SegItem { item-height: 26px; text: "직접 입력"; active: root.openrouter-custom; clicked => { root.openrouter-custom = true; } }
             }
             Rectangle { horizontal-stretch: 1; }
         }
-        if root.enabled && root.backend == 3: OptRow {
+        if root.enabled && root.backend == 3 && root.openrouter-custom: OptRow {
             label: "";
             divider: false;
             row-height: 44px;
@@ -1056,6 +1058,7 @@ export component AppWindow inherits Window {
     in-out property <string> gemini-model: "gemini-3.5-flash-lite";
     in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
+    in-out property <bool> openrouter-custom; // 목록에 없는 모델 ID 를 직접 적는다
     in property <[OrModel]> openrouter-models;
     in-out property <string> openrouter-key-input;
     in property <int> openrouter-key-state; // 0 없음, 1 보안 저장소, 2 이번 실행만, 3 환경변수
@@ -1199,123 +1202,145 @@ export component AppWindow inherits Window {
         }
 
         // ── 본문 ──
-        if root.page == 0: VerticalLayout {
+        // 설정을 펼쳐 창보다 길어지면 본문만 스크롤한다. 아래 단추 줄은 늘 보인다
+        if root.page == 0: ScrollView {
             vertical-stretch: 1;
-            padding: 16px;
-            spacing: 12px;
-            FileArea {
-                vertical-stretch: 1;
-                items: root.single-items;
-                title: "파일";
-                count-text: root.single-count;
-                ran: root.single-ran;
-                busy: root.converting;
-                redo(p) => { root.redo-one(p); }
-                open(p) => { root.open-result(p); }
-                open-folder(p) => { root.open-result-folder(p); }
-                redo-all => { root.redo-all(); }
-                drop-title: "변환할 파일을 끌어 놓는다";
-                drop-hint: "HWP · HWPX · PDF · DOCX · PPTX · XLSX · EPUB · HTML · ODT · RTF · 이미지";
-                add-text: "파일 추가";
-                highlight: root.drop-hover;
-                add => { root.add-files(); }
-                remove(p) => { root.remove-single(p); }
-                clear => { root.clear-single(); }
-            }
-            OptionsCard {
-                output <=> root.single-output;
-                output-placeholder: "비우면 원본 파일 옆";
-                browse => { root.browse-single-output(); }
-                enabled <=> root.llm-enabled;
-                backend <=> root.llm-backend;
-                url <=> root.llm-url;
-                model <=> root.llm-model;
-                gemini-model <=> root.gemini-model;
-                gemini-key-ok: root.gemini-key-ok;
-                openrouter-model <=> root.openrouter-model;
-                openrouter-models: root.openrouter-models;
-                openrouter-key-input <=> root.openrouter-key-input;
-                openrouter-key-state: root.openrouter-key-state;
-                openrouter-key-busy: root.openrouter-key-busy;
-                key-check => { root.key-check(); }
-                key-save => { root.key-save(); }
-                key-delete => { root.key-delete(); }
-                gguf <=> root.llm-gguf;
-                embedded-available: root.embedded-available;
-                gguf-found: root.gguf-found;
-                notice <=> root.llm-notice;
-                start-raw => { root.start-raw(); }
-                dl-state: root.dl-state;
-                dl-info: root.dl-info;
-                dl-text: root.dl-text;
-                dl-value: root.dl-value;
-                dl-ask => { root.dl-ask(); }
-                dl-start => { root.dl-start(); }
-                dl-cancel => { root.dl-cancel(); }
-                open-license => { root.open-license(); }
+            min-height: 0px;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, body0.min-height);
+            // 새로 펼친 줄(카드 아래쪽)이 보이게 내린다
+            changed content-height => { self.content-y = self.visible-height - self.content-height; }
+            body0 := VerticalLayout {
+                width: parent.visible-width;
+                height: parent.content-height;
+                padding: 16px;
+                spacing: 12px;
+                FileArea {
+                    vertical-stretch: 1;
+                    items: root.single-items;
+                    title: "파일";
+                    count-text: root.single-count;
+                    ran: root.single-ran;
+                    busy: root.converting;
+                    redo(p) => { root.redo-one(p); }
+                    open(p) => { root.open-result(p); }
+                    open-folder(p) => { root.open-result-folder(p); }
+                    redo-all => { root.redo-all(); }
+                    drop-title: "변환할 파일을 끌어 놓는다";
+                    drop-hint: "HWP · HWPX · PDF · DOCX · PPTX · XLSX · EPUB · HTML · ODT · RTF · 이미지";
+                    add-text: "파일 추가";
+                    highlight: root.drop-hover;
+                    add => { root.add-files(); }
+                    remove(p) => { root.remove-single(p); }
+                    clear => { root.clear-single(); }
+                }
+                OptionsCard {
+                    output <=> root.single-output;
+                    output-placeholder: "비우면 원본 파일 옆";
+                    browse => { root.browse-single-output(); }
+                    enabled <=> root.llm-enabled;
+                    backend <=> root.llm-backend;
+                    url <=> root.llm-url;
+                    model <=> root.llm-model;
+                    gemini-model <=> root.gemini-model;
+                    gemini-key-ok: root.gemini-key-ok;
+                    openrouter-model <=> root.openrouter-model;
+                    openrouter-custom <=> root.openrouter-custom;
+                    openrouter-models: root.openrouter-models;
+                    openrouter-key-input <=> root.openrouter-key-input;
+                    openrouter-key-state: root.openrouter-key-state;
+                    openrouter-key-busy: root.openrouter-key-busy;
+                    key-check => { root.key-check(); }
+                    key-save => { root.key-save(); }
+                    key-delete => { root.key-delete(); }
+                    gguf <=> root.llm-gguf;
+                    embedded-available: root.embedded-available;
+                    gguf-found: root.gguf-found;
+                    notice <=> root.llm-notice;
+                    start-raw => { root.start-raw(); }
+                    dl-state: root.dl-state;
+                    dl-info: root.dl-info;
+                    dl-text: root.dl-text;
+                    dl-value: root.dl-value;
+                    dl-ask => { root.dl-ask(); }
+                    dl-start => { root.dl-start(); }
+                    dl-cancel => { root.dl-cancel(); }
+                    open-license => { root.open-license(); }
+                }
             }
         }
-        if root.page == 1: VerticalLayout {
+        // 설정을 펼쳐 창보다 길어지면 본문만 스크롤한다. 아래 단추 줄은 늘 보인다
+        if root.page == 1: ScrollView {
             vertical-stretch: 1;
-            padding: 16px;
-            spacing: 12px;
-            FileArea {
-                vertical-stretch: 1;
-                items: root.folder-items;
-                title: "폴더";
-                count-text: root.folder-count;
-                ran: root.folder-ran;
-                busy: root.converting;
-                redo(p) => { root.redo-one(p); }
-                open(p) => { root.open-result(p); }
-                open-folder(p) => { root.open-result(p); }
-                redo-all => { root.redo-all(); }
-                folder: true;
-                drop-title: "변환할 폴더를 끌어 놓는다";
-                drop-hint: "파일을 놓으면 그 파일이 든 폴더를 넣는다";
-                add-text: "폴더 추가";
-                highlight: root.drop-hover;
-                add => { root.add-folder(); }
-                remove(p) => { root.remove-folder(p); }
-                clear => { root.clear-folder(); }
-            }
-            OptionsCard {
-                folder-mode: true;
-                ext-chips: root.ext-chips;
-                ext-more: root.ext-more;
-                include-subfolders <=> root.include-subfolders;
-                subfolders-toggled => { root.subfolders-toggled(); }
-                edit-exts => { ext-popup.show(); }
-                output <=> root.folder-output;
-                output-placeholder: "비우면 입력 폴더 안";
-                browse => { root.browse-folder-output(); }
-                enabled <=> root.llm-enabled;
-                backend <=> root.llm-backend;
-                url <=> root.llm-url;
-                model <=> root.llm-model;
-                gemini-model <=> root.gemini-model;
-                gemini-key-ok: root.gemini-key-ok;
-                openrouter-model <=> root.openrouter-model;
-                openrouter-models: root.openrouter-models;
-                openrouter-key-input <=> root.openrouter-key-input;
-                openrouter-key-state: root.openrouter-key-state;
-                openrouter-key-busy: root.openrouter-key-busy;
-                key-check => { root.key-check(); }
-                key-save => { root.key-save(); }
-                key-delete => { root.key-delete(); }
-                gguf <=> root.llm-gguf;
-                embedded-available: root.embedded-available;
-                gguf-found: root.gguf-found;
-                notice <=> root.llm-notice;
-                start-raw => { root.start-raw(); }
-                dl-state: root.dl-state;
-                dl-info: root.dl-info;
-                dl-text: root.dl-text;
-                dl-value: root.dl-value;
-                dl-ask => { root.dl-ask(); }
-                dl-start => { root.dl-start(); }
-                dl-cancel => { root.dl-cancel(); }
-                open-license => { root.open-license(); }
+            min-height: 0px;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, body1.min-height);
+            // 새로 펼친 줄(카드 아래쪽)이 보이게 내린다
+            changed content-height => { self.content-y = self.visible-height - self.content-height; }
+            body1 := VerticalLayout {
+                width: parent.visible-width;
+                height: parent.content-height;
+                padding: 16px;
+                spacing: 12px;
+                FileArea {
+                    vertical-stretch: 1;
+                    items: root.folder-items;
+                    title: "폴더";
+                    count-text: root.folder-count;
+                    ran: root.folder-ran;
+                    busy: root.converting;
+                    redo(p) => { root.redo-one(p); }
+                    open(p) => { root.open-result(p); }
+                    open-folder(p) => { root.open-result(p); }
+                    redo-all => { root.redo-all(); }
+                    folder: true;
+                    drop-title: "변환할 폴더를 끌어 놓는다";
+                    drop-hint: "파일을 놓으면 그 파일이 든 폴더를 넣는다";
+                    add-text: "폴더 추가";
+                    highlight: root.drop-hover;
+                    add => { root.add-folder(); }
+                    remove(p) => { root.remove-folder(p); }
+                    clear => { root.clear-folder(); }
+                }
+                OptionsCard {
+                    folder-mode: true;
+                    ext-chips: root.ext-chips;
+                    ext-more: root.ext-more;
+                    include-subfolders <=> root.include-subfolders;
+                    subfolders-toggled => { root.subfolders-toggled(); }
+                    edit-exts => { ext-popup.show(); }
+                    output <=> root.folder-output;
+                    output-placeholder: "비우면 입력 폴더 안";
+                    browse => { root.browse-folder-output(); }
+                    enabled <=> root.llm-enabled;
+                    backend <=> root.llm-backend;
+                    url <=> root.llm-url;
+                    model <=> root.llm-model;
+                    gemini-model <=> root.gemini-model;
+                    gemini-key-ok: root.gemini-key-ok;
+                    openrouter-model <=> root.openrouter-model;
+                    openrouter-custom <=> root.openrouter-custom;
+                    openrouter-models: root.openrouter-models;
+                    openrouter-key-input <=> root.openrouter-key-input;
+                    openrouter-key-state: root.openrouter-key-state;
+                    openrouter-key-busy: root.openrouter-key-busy;
+                    key-check => { root.key-check(); }
+                    key-save => { root.key-save(); }
+                    key-delete => { root.key-delete(); }
+                    gguf <=> root.llm-gguf;
+                    embedded-available: root.embedded-available;
+                    gguf-found: root.gguf-found;
+                    notice <=> root.llm-notice;
+                    start-raw => { root.start-raw(); }
+                    dl-state: root.dl-state;
+                    dl-info: root.dl-info;
+                    dl-text: root.dl-text;
+                    dl-value: root.dl-value;
+                    dl-ask => { root.dl-ask(); }
+                    dl-start => { root.dl-start(); }
+                    dl-cancel => { root.dl-cancel(); }
+                    open-license => { root.open-license(); }
+                }
             }
         }
 

@@ -83,12 +83,20 @@ fi
 FB="$HERE/usr/lib/x11-fallback"
 if [ -d "$FB" ]; then
     LIBS="$(/sbin/ldconfig -p 2>/dev/null)"
+    missing() {
+        ! printf '%s\n' "$LIBS" | awk -v n="$1" '$1 == n && /x86-64/ { found = 1 } END { exit !found }'
+    }
+    # libxkbcommon-x11 은 libxkbcommon 의 내부 구조체를 그대로 쓴다. 한쪽만 예비본이면 판이 어긋나 죽으므로 둘을 함께 바꾼다
+    XKB=""
+    if missing libxkbcommon.so.0 || missing libxkbcommon-x11.so.0; then XKB=1; fi
     ADD=""
     for d in "$FB"/lib*; do
         n="${d##*/}"
-        if ! printf '%s\n' "$LIBS" | awk -v n="$n" '$1 == n && /x86-64/ { found = 1 } END { exit !found }'; then
-            ADD="${ADD:+$ADD:}$d"
-        fi
+        case "$n" in
+            libxkbcommon*) [ -n "$XKB" ] || continue ;;
+            *) missing "$n" || continue ;;
+        esac
+        ADD="${ADD:+$ADD:}$d"
     done
     [ -n "$ADD" ] && export LD_LIBRARY_PATH="$ADD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi

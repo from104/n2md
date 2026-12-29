@@ -185,6 +185,40 @@ fn detect_dark() -> bool {
     true
 }
 
+/// 화면 글꼴(Noto Sans KR)이 없는 Linux 에서 대신 쓸 한글 글꼴. 앞의 것부터 찾는다.
+#[cfg(target_os = "linux")]
+const KOREAN_FONTS: &[&str] = &[
+    "Noto Sans KR",
+    "Noto Sans CJK KR",
+    "Source Han Sans KR",
+    "Source Han Sans K",
+    "Pretendard",
+    "NanumGothic",
+    "NanumBarunGothic",
+    "NanumSquare",
+    "UnDotum",
+    "Baekmuk Gulim",
+];
+
+/// 한글 글꼴을 기본 글꼴 목록 맨 앞에 둔다.
+/// 글꼴 엔진은 자모만 있는 글꼴도 한글을 그릴 수 있다고 본다. Fedora 의 Droid Sans Fallback 이
+/// 그런 글꼴이라 그대로 두면 받침 없는 글자가 "ㅍㅏ일"처럼 풀린다.
+#[cfg(target_os = "linux")]
+fn prefer_korean_font() {
+    use slint::fontique_012::{fontique::GenericFamily, shared_collection};
+    let mut fonts = shared_collection();
+    let Some(ko) = KOREAN_FONTS.iter().find_map(|n| fonts.family_id(n)) else {
+        return;
+    };
+    for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
+        let rest: Vec<_> = fonts
+            .generic_families(generic)
+            .filter(|f| *f != ko)
+            .collect();
+        fonts.set_generic_families(generic, std::iter::once(ko).chain(rest));
+    }
+}
+
 fn mono_font() -> &'static str {
     if cfg!(windows) {
         "Consolas"
@@ -305,8 +339,8 @@ fn selected_exts() -> Vec<String> {
         .collect()
 }
 
-/// 옵션 행에 보일 확장자 칩: 고른 것 앞 10개와 나머지 개수.
-const EXT_CHIPS: usize = 10;
+/// 옵션 행에 보일 확장자 칩: 고른 것 앞 8개와 나머지 개수.
+const EXT_CHIPS: usize = 8;
 fn refresh_ext_summary(ui: &AppWindow, exts: &[String]) {
     let shown: Vec<SharedString> = exts.iter().take(EXT_CHIPS).map(|e| e.into()).collect();
     ui.set_ext_chips(ModelRc::new(VecModel::from(shown)));
@@ -648,6 +682,7 @@ fn load_settings(ui: &AppWindow) {
         ui.set_gemini_model(t);
     }
     if let Some(t) = text("openrouter_model") {
+        ui.set_openrouter_custom(!OPENROUTER_MODELS.iter().any(|m| m.id == t.as_str()));
         ui.set_openrouter_model(t);
     }
 }
@@ -750,7 +785,10 @@ fn check_then_run(ui: &AppWindow, p: Poster, folder: bool, scope: Scope) {
 fn llm_options(ui: &AppWindow, polish: bool) -> ConvertOptions {
     save_settings(ui);
     let Some((model, llm_url)) = llm_target(ui).filter(|_| polish) else {
-        return ConvertOptions::default();
+        return ConvertOptions {
+            warnings: Some(Default::default()),
+            ..Default::default()
+        };
     };
     let shown = match ui.get_llm_backend() {
         2 => {
@@ -778,13 +816,31 @@ fn llm_options(ui: &AppWindow, polish: bool) -> ConvertOptions {
     }
 }
 
-/// 변환 중 모인 다듬기 경고를 로그로 보낸다.
-fn drain_warnings(opts: &ConvertOptions, p: &Poster, indent: &str) {
-    if let Some(sink) = &opts.warnings {
-        for w in sink.lock().unwrap().drain(..) {
-            p.send(Msg::Log(format!("{indent}경고: {w}")));
-        }
+/// 변환 중 모인 경고(다듬기, OCR)를 로그로 보낸다.
+fn drain_warnings(opts: &ConvertOptions, p: &Poster, indent: &str) -> usize {
+    let Some(sink) = &opts.warnings else { return 0 };
+    let mut sink = sink.lock().unwrap();
+    let n = sink.len();
+    for w in sink.drain(..) {
+        p.send(Msg::Log(format!("{indent}경고: {w}")));
     }
+    n
+}
+
+/// 변환이 끝난 뒤의 상태 줄. 다듬지 못했거나 글자를 읽지 못한 파일이 있으면 성공으로만 보이지 않게 함께 알린다.
+fn done_status(head: &str, ok: usize, total: usize, warned: usize) -> Msg {
+    let kind = if ok == 0 && total > 0 {
+        ST_ERR
+    } else if ok < total || warned > 0 {
+        ST_WARN
+    } else {
+        ST_OK
+    };
+    let mut text = format!("{head} - 성공: {ok}/{total}");
+    if warned > 0 {
+        text += &format!(", 경고 {warned}건 (로그 참고)");
+    }
+    Msg::Status(text, kind)
 }
 
 // ── 내장 엔진 모델 받기 ───────────────────────────────────
@@ -839,15 +895,19 @@ fn dl_start(ui: &AppWindow, p: Poster) {
     std::thread::spawn(move || {
         let mut last = -1i64;
         let t0 = std::time::Instant::now();
+        // 이어받을 때 이미 있던 몫은 속도에 넣지 않는다
+        let mut base = None;
         let r = download_model(&M, |pr| {
             let (stage, done, total) = match pr {
                 Progress::Download { done, total } => ("받는 중", done, total),
                 Progress::Verify { done, total } => ("sha256 확인 중", done, total),
             };
+            let base = *base.get_or_insert(done);
             let pct = (done * 1000 / total.max(1)) as i64;
             if pct != last {
                 last = pct;
-                let speed = done as f64 / t0.elapsed().as_secs_f64().max(0.1) / 1e6;
+                let speed =
+                    done.saturating_sub(base) as f64 / t0.elapsed().as_secs_f64().max(0.1) / 1e6;
                 p.send(Msg::Dl(
                     done as f32 / total as f32,
                     format!(
@@ -952,7 +1012,7 @@ fn run_single(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
         p.send(Msg::Log(format!(
             "\n{RULE}\n파일 변환 시작 (총 {total}개)\n{RULE}"
         )));
-        let mut ok = 0;
+        let (mut ok, mut warned) = (0, 0);
         for (i, path) in pending.iter().enumerate() {
             let input = PathBuf::from(path);
             let name = input
@@ -973,7 +1033,7 @@ fn run_single(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
                     Ok(out) => {
                         ok += 1;
                         p.send(Msg::Log(format!("  저장: {}", file_name(&out))));
-                        drain_warnings(&opts, &p, "    ");
+                        warned += drain_warnings(&opts, &p, "    ");
                         p.send(Msg::FileDone(path.clone(), out));
                     }
                     Err(e) => {
@@ -985,16 +1045,7 @@ fn run_single(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
             p.send(Msg::Progress((i + 1) as f32 / total as f32));
         }
         p.send(Msg::Log(format!("\n완료! (성공: {ok}/{total})")));
-        p.send(Msg::Status(
-            format!("변환 완료 - 성공: {ok}/{total}"),
-            if ok == total {
-                ST_OK
-            } else if ok == 0 {
-                ST_ERR
-            } else {
-                ST_WARN
-            },
-        ));
+        p.send(done_status("변환 완료", ok, total, warned));
         p.send(Msg::Converting(false));
     });
 }
@@ -1032,7 +1083,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
             "\n{RULE}\n폴더 일괄 변환 시작 (총 {}개 폴더)\n{RULE}",
             pending.len()
         )));
-        let (mut all_ok, mut all_total) = (0usize, 0usize);
+        let (mut all_ok, mut all_total, mut warned) = (0usize, 0usize, 0usize);
         for folder in &pending {
             let dir = PathBuf::from(folder);
             if !dir.is_dir() {
@@ -1067,7 +1118,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
                     Ok(out) => {
                         ok += 1;
                         p.send(Msg::Log(format!("    저장: {}", file_name(&out))));
-                        drain_warnings(&opts, &p, "      ");
+                        warned += drain_warnings(&opts, &p, "      ");
                     }
                     Err(e) => p.send(Msg::Log(format!("    실패: {name}: {e}"))),
                 }
@@ -1079,16 +1130,7 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
         p.send(Msg::Log(format!(
             "\n전체 완료! (총 성공: {all_ok}/{all_total})"
         )));
-        p.send(Msg::Status(
-            format!("일괄 변환 완료 - 성공: {all_ok}/{all_total}"),
-            if all_ok == all_total {
-                ST_OK
-            } else if all_ok == 0 {
-                ST_ERR
-            } else {
-                ST_WARN
-            },
-        ));
+        p.send(done_status("일괄 변환 완료", all_ok, all_total, warned));
         p.send(Msg::Converting(false));
     });
 }
@@ -1098,6 +1140,8 @@ fn run_folder(ui: &AppWindow, p: Poster, scope: &Scope, polish: bool) {
 fn main() -> Result<(), slint::PlatformError> {
     let dnd_ok = choose_backend();
     let ui = AppWindow::new()?;
+    #[cfg(target_os = "linux")]
+    prefer_korean_font();
     load_settings(&ui);
 
     let state = State {
@@ -1234,6 +1278,12 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_key_delete(move || {
         let ui = w.unwrap();
         delete_key(&ui, Poster(ui.as_weak()));
+    });
+    // 변환하지 않고 닫아도 고른 엔진과 모델을 남긴다
+    let w = ui.as_weak();
+    ui.window().on_close_requested(move || {
+        save_settings(&w.unwrap());
+        slint::CloseRequestResponse::HideWindow
     });
     let w = ui.as_weak();
     ui.on_key_save(move || {

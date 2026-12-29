@@ -28,26 +28,34 @@ impl<C: Converter + 'static> Converter for Pipeline<C> {
     fn convert(&self, input: &str, opts: &ConvertOptions) -> Result<String> {
         let plain = ConvertOptions::default();
         match self.0.convert(input, &plain) {
-            Ok(md) => Ok(
+            Ok(md) => {
+                if let Some(w) = ocr::notice(&md) {
+                    warn(opts, w.into());
+                }
                 match opts.model.as_deref().filter(|m| !m.trim().is_empty()) {
                     Some(model) => {
-                        let (out, warn) = llm::polish(&md, model, opts.llm_url.as_deref());
-                        if let Some(w) = warn {
-                            match &opts.warnings {
-                                Some(sink) => sink.lock().unwrap().push(w),
-                                None => eprintln!("경고: {w}"),
-                            }
+                        let (out, w) = llm::polish(&md, model, opts.llm_url.as_deref());
+                        if let Some(w) = w {
+                            warn(opts, w);
                         }
-                        out
+                        Ok(out)
                     }
-                    None => md,
-                },
-            ),
+                    None => Ok(md),
+                }
+            }
             Err(first) if python_fallback_enabled() => python::bridge()
                 .convert(input, opts)
                 .map_err(|second| Error(format!("{first} / Python 대체 실패: {second}"))),
             Err(e) => Err(e),
         }
+    }
+}
+
+/// 변환은 됐지만 알려야 할 것을 남긴다. 받을 곳이 없으면 표준 오류로 보낸다.
+fn warn(opts: &ConvertOptions, w: String) {
+    match &opts.warnings {
+        Some(sink) => sink.lock().unwrap().push(w),
+        None => eprintln!("경고: {w}"),
     }
 }
 

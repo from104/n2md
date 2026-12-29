@@ -1,0 +1,8 @@
+# C 런타임을 Windows 실행 파일 안에 넣는다. 새로 설치한 Windows 에는 VCRUNTIME140.dll,
+# MSVCP140.dll 이 없어 넣지 않으면 GUI 와 CLI 모두 시작하지 못한다.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+# llama.cpp 도 같은 런타임으로 빌드한다 (MSVC 에서만 뜻이 있다)
+LLAMA_STATIC_CRT = "1"

@@ -96,6 +96,12 @@ env "SPIRV-Headers_ROOT=$HOME/.local/spirv" CXXFLAGS="-I$HOME/.local/spirv/inclu
 | Windows | `.github/workflows/rust-release.yml` (MSVC) | CI 에서 GPU 판 MSI |
 | 데스크톱 항목 | `io.github.from104.n2md.desktop`, `.metainfo.xml`, `n2md.svg`(원본), `n2md.png`, `n2md.ico` | |
 
+### Windows 런타임
+
+- `rust/.cargo/config.toml` 이 MSVC 대상에 `crt-static` 과 `LLAMA_STATIC_CRT=1` 을 준다. 없으면 `VCRUNTIME140.dll`·`MSVCP140.dll` 이 필요해, Visual C++ 재배포 패키지가 없는 PC 에서 0xC0000135 로 시작하지 못한다.
+- CI 러너와 개발 PC 에는 런타임이 깔려 있어 실행 시험으로는 드러나지 않는다. 배포 빌드가 실행 파일에서 두 DLL 이름을 찾으면 실패하게 했다.
+- cargo 는 실행 위치에서 `.cargo/config.toml` 을 찾으므로 `rust/` 안에서 빌드한다.
+
 ### AppImage
 
 ```bash
@@ -121,6 +127,7 @@ APPIMAGE_RUNTIME=/경로/runtime-x86_64 packaging/build_appimage.sh
 - winit 은 X11 라이브러리를 실행 중에 dlopen 한다. 창 관리자만 깐 시스템이나 컨테이너에는 `libxkbcommon-x11.so.0`, `libxcb-xkb.so.1`, `libXcursor.so.1`, `libXfixes.so.3`, `libxkbcommon.so.0` 이 빠져 있기 쉽고, 하나라도 없으면 GUI 가 패닉으로 끝난다(0.2.0 Docker 시험에서 확인).
 - 빌드 기계의 다섯 파일을 `usr/lib/x11-fallback/` 에 넣는다. Debian 계열이면 저작권 파일도 `usr/share/doc/n2md/x11-fallback/` 에 함께 넣는다. 모두 MIT/X11 라이선스다.
 - `LD_LIBRARY_PATH` 는 시스템 경로보다 먼저 찾힌다. 그래서 라이브러리마다 폴더를 따로 두고(`x11-fallback/<이름>/<이름>`), `AppRun` 은 `ldconfig -p` 에 없는 것의 폴더만 더한다. 시스템에 있는 판은 그대로 쓴다. 쓰기 가능한 임시 폴더는 쓰지 않는다.
+- `libxkbcommon` 과 `libxkbcommon-x11` 은 한쪽이라도 없으면 둘 다 예비본을 쓴다. `-x11` 이 `libxkbcommon` 의 내부 구조체를 그대로 쓰므로 판이 섞이면 segfault 로 죽는다(Fedora 44 의 1.13 과 Ubuntu 24.04 예비본에서 확인).
 - GL·EGL 은 드라이버와 짝이 맞아야 하므로 넣지 않는다. GL 을 못 쓰면 Slint 가 소프트웨어 렌더러로 그린다.
 
 ### Windows
