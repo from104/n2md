@@ -24,7 +24,7 @@ quick-xml = "0.41"
 encoding_rs = "0.8"
 # PDF → Markdown, 스캔 쪽 그리기(raster) (MIT). AI 다듬기 기능은 끈다.
 unpdf = { version = "=0.57.1", default-features = false, features = ["fast-parse", "raster"] }
-# Gemini 다듬기·URL 받기 (MIT/Apache-2.0)
+# 다듬기 요청·URL·모델 받기 (MIT/Apache-2.0)
 ureq = { version = "3", features = ["json"] }
 # API 키를 운영체제 보안 저장소에 두기 (MIT/Apache-2.0)
 keyring = "4.2"

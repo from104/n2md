@@ -11,7 +11,7 @@ n2md 작업을 나눠 맡길 때의 역할. 공통 규칙은 `CLAUDE.md`, 구조
 ## llm-dev — 다듬기·내장 엔진
 
 - 범위: `convert/llm.rs`, `convert/embedded.rs`, `apikey.rs`.
-- 조건: 서식만 고치고 낱말을 바꾸지 않는다. 표·그림은 보내지 않는다. 결과 검사를 약하게 하지 않는다. Gemini 경로는 아직 이 조건을 지키지 않는다(`docs/architecture.md`).
+- 조건: 서식만 고치고 낱말을 바꾸지 않는다. 표·그림은 보내지 않는다. 결과 검사를 약하게 하지 않는다.
 - 검증: `N2MD_LLM_STATS=1` 로 받아들인 조각 수, 낱말 손실 0, 바뀐 줄 수, 메모리. 모델을 바꾸면 COMPARE.md 의 저사양 비교를 다시 잰다.
 
 ## gui-dev — GUI

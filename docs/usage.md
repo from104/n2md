@@ -162,18 +162,15 @@ for f in *.hwp; do n2md convert "$f"; done
 |---|---|---|---|
 | 내장 엔진 (GUI 기본) | `embedded`, 또는 `.gguf` 파일 경로 | 모델 파일 2.54GB | 없음 |
 | 로컬 서버 | `local`, 또는 서버의 모델 이름 | OpenAI 호환 서버(Ollama, LM Studio, `llama-server`) | 지정한 서버 |
-| Gemini | `gemini-` 로 시작하는 이름 (기본 `gemini-3.5-flash-lite`) | `GEMINI_API_KEY` 환경변수 | Google |
 | OpenRouter | `openrouter/<모델 ID>` | API 키 | OpenRouter 와 모델 제공자 |
 
 ### 원문 보존
 
-내장 엔진, 로컬 서버, OpenRouter 는 다음과 같이 원문을 지킨다.
+어느 엔진이든 다음과 같이 원문을 지킨다.
 
 - 표와 그림은 모델에 보내지 않고 자리만 알린다.
 - 결과의 낱말이나 그 순서가 원문과 다르거나 링크가 빠진 조각은 원문을 쓴다.
 - 답을 받지 못한 조각도 원문을 쓴다. 되돌린 조각 수와 까닭은 경고로 낸다.
-
-**Gemini 는 이 검사를 거치지 않는다.** 표와 그림을 포함한 문서 전체를 보내고 받은 답을 그대로 저장한다. 문장이 바뀔 수 있으므로 원문 그대로가 필요한 문서에는 다른 엔진을 쓴다.
 
 ### 변환 전 확인
 
@@ -205,12 +202,6 @@ GPU 는 Vulkan 으로 쓴다. Vulkan 장치가 없으면 CPU 로 돈다. 내장 
 OpenAI 호환 `/v1/chat/completions` 서버를 미리 띄운다. GUI 에서 서버 주소와 모델 이름을 적는다. 기본값은 Ollama 의 `http://localhost:11434/v1` 과 `gemma4:e2b` 다.
 
 ![로컬 서버](screenshots/rust-llm-local.png)
-
-### Gemini
-
-`GEMINI_API_KEY` 환경변수를 두고 앱을 시작한다. 키를 넣는 칸은 없다.
-
-![Gemini](screenshots/rust-llm-gemini.png)
 
 ### OpenRouter
 
@@ -274,7 +265,6 @@ Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wik
 | CLI 로 URL 변환 | 그 주소 | 페이지 요청 |
 | 모델 받기 | Hugging Face | 파일 요청 |
 | 로컬 서버 다듬기 | 지정한 서버 | 표·그림을 뺀 문서 글 |
-| Gemini 다듬기 | Google | 문서 전체 |
 | OpenRouter 다듬기 | OpenRouter 와 모델 제공자 | 표·그림을 뺀 문서 글 |
 
 사용 통계와 자동 갱신 확인은 없다.
@@ -283,7 +273,6 @@ Windows 는 [UB Mannheim 설치판](https://github.com/UB-Mannheim/tesseract/wik
 
 | 이름 | 뜻 | 기본값 |
 |---|---|---|
-| `GEMINI_API_KEY` | Gemini 키 | 없음 |
 | `OPENROUTER_API_KEY` | OpenRouter 키 (저장한 키가 없을 때) | 없음 |
 | `N2MD_LLM_URL` | 로컬 서버 주소 | `http://localhost:11434/v1` |
 | `N2MD_LLM_MODEL` | `--model local` 일 때 보낼 모델 이름 | `gemma4:e2b` |

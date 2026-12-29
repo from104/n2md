@@ -12,7 +12,7 @@
       ODT, RTF, TXT and images to Markdown. Native Rust build with a Slint GUI:
       drag-and-drop, batch folder conversion, OCR for scanned PDFs and images
       through Tesseract, and optional LLM polishing with a built-in engine, a
-      local OpenAI-compatible server, Gemini or OpenRouter.
+      local OpenAI-compatible server or OpenRouter.
     </p>
   </description>
   <url type="homepage">https://github.com/from104/n2md</url>

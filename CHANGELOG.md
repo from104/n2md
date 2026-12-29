@@ -9,8 +9,8 @@
 갱신할 때 알아둘 점:
 
 - 설정과 받은 모델은 그대로 쓴다. 다듬기가 꺼져 있고 서버 설정이 기본값 그대로면 기본 엔진이 로컬 서버에서 내장 엔진으로 바뀐다.
-- Gemini 모델이 0.2.0 기본값(`gemini-2.5-flash`)이면 `gemini-3.5-flash-lite` 로 바뀐다.
-- OpenRouter 와 Gemini 는 문서 내용을 외부로 보낸다. Gemini 는 낱말 검사를 거치지 않는다. 자세한 내용은 [사용 안내](https://github.com/from104/n2md/blob/main/docs/usage.md#llm-다듬기).
+- Google API 키로 직접 연결하던 엔진이 없어졌다. 이 엔진을 골라 둔 설정은 내장 엔진으로 바뀐다. Google 모델은 OpenRouter 의 Helium 으로 쓴다.
+- OpenRouter 는 문서 내용을 외부로 보낸다. 자세한 내용은 [사용 안내](https://github.com/from104/n2md/blob/main/docs/usage.md#llm-다듬기).
 
 ### 추가
 
@@ -27,7 +27,10 @@
 - 다듬기 기본 엔진을 로컬 서버에서 내장 엔진으로 변경
 - 내장 엔진·로컬 서버의 다듬기가 앞뒤 맥락을 보고 제목·목록·문단을 정리. 낱말의 순서까지 검사
 - 내장 그래픽만 있는 PC 에서는 내장 엔진을 CPU 로 실행. UHD 630 PC 에서 둘을 비교했을 때 같은 글이 GPU 120초, CPU 82초. `N2MD_LLM_GPU_LAYERS` 로 바꿀 수 있음
-- Gemini 기본 모델을 `gemini-2.5-flash`(Google 사용 중단)에서 `gemini-3.5-flash-lite` 로 교체
+
+### 제거
+
+- LLM 다듬기의 Google API 직접 연결 엔진. 문서 전체를 보내고 낱말 검사를 거치지 않던 경로
 
 ### 수정
 

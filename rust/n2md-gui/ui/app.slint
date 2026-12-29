@@ -706,15 +706,13 @@ component OptionsCard inherits Card {
     callback edit-exts();
     // LLM
     in-out property <bool> enabled;
-    in-out property <int> backend;   // 0 로컬(OpenAI 호환), 1 Gemini, 2 내장 엔진, 3 OpenRouter
+    in-out property <int> backend;   // 0 로컬(OpenAI 호환), 2 내장 엔진, 3 OpenRouter
     in-out property <string> gguf;
     in property <bool> embedded-available;
     in property <string> gguf-found;
     property <bool> no-gguf: root.gguf == "" && root.gguf-found == "";
     in-out property <string> url;
     in-out property <string> model;
-    in-out property <string> gemini-model;
-    in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
     in-out property <bool> openrouter-custom; // 목록에 없는 모델 ID 를 직접 적는다
     in property <[OrModel]> openrouter-models;
@@ -815,7 +813,7 @@ component OptionsCard inherits Card {
             label: "LLM 다듬기";
             Text {
                 horizontal-stretch: 1;
-                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 1 ? "Gemini · " + root.gemini-model : root.backend == 3 ? "OpenRouter · " + root.openrouter-model : root.no-gguf ? "내장 엔진 · 모델 없음, 받아야 쓸 수 있다" : "내장 엔진";
+                text: !root.enabled ? "서식만 정리하고 낱말은 바꾸지 않는다 (표는 그대로 둔다)" : root.backend == 0 ? "로컬 서버 · " + root.model : root.backend == 3 ? "OpenRouter · " + root.openrouter-model : root.no-gguf ? "내장 엔진 · 모델 없음, 받아야 쓸 수 있다" : "내장 엔진";
                 color: !root.enabled ? Theme.text-faint : root.backend == 2 && root.no-gguf ? Theme.warn : Theme.text;
                 font-size: 13px;
                 vertical-alignment: center;
@@ -835,7 +833,6 @@ component OptionsCard inherits Card {
                 height: 32px; y: (parent.height - self.height) / 2;
                 if root.embedded-available: SegItem { item-height: 26px; text: "내장 엔진"; active: root.backend == 2; clicked => { root.backend = 2; } }
                 SegItem { item-height: 26px; text: "로컬 서버"; active: root.backend == 0; clicked => { root.backend = 0; } }
-                SegItem { item-height: 26px; text: "Gemini"; active: root.backend == 1; clicked => { root.backend = 1; } }
                 SegItem { item-height: 26px; text: "OpenRouter"; active: root.backend == 3; clicked => { root.backend = 3; } }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -929,25 +926,6 @@ component OptionsCard inherits Card {
                 ProgressLine { value: root.dl-value; }
             }
             GhostButton { y: (parent.height - self.height) / 2; text: "취소"; clicked => { root.dl-cancel(); } }
-        }
-        if root.enabled && root.backend == 1: OptRow {
-            label: "모델";
-            divider: false;
-            row-height: 44px;
-            PathInput {
-                y: (parent.height - self.height) / 2;
-                width: 180px;
-                text <=> root.gemini-model;
-                placeholder: "gemini-3.5-flash-lite";
-            }
-            Text {
-                horizontal-stretch: 1;
-                text: root.gemini-key-ok ? "키: GEMINI_API_KEY 환경변수" : "GEMINI_API_KEY 환경변수가 없다. 설정한 뒤 다시 실행해야 한다";
-                color: root.gemini-key-ok ? Theme.text-faint : Theme.warn;
-                font-size: 12px;
-                vertical-alignment: center;
-                wrap: word-wrap;
-            }
         }
         if root.enabled && root.backend == 3: OptRow {
             label: "모델";
@@ -1055,8 +1033,6 @@ export component AppWindow inherits Window {
     callback start-raw();
     in-out property <string> llm-url: "http://localhost:11434/v1";
     in-out property <string> llm-model: "gemma4:e2b";
-    in-out property <string> gemini-model: "gemini-3.5-flash-lite";
-    in property <bool> gemini-key-ok;
     in-out property <string> openrouter-model;
     in-out property <bool> openrouter-custom; // 목록에 없는 모델 ID 를 직접 적는다
     in property <[OrModel]> openrouter-models;
@@ -1242,8 +1218,6 @@ export component AppWindow inherits Window {
                     backend <=> root.llm-backend;
                     url <=> root.llm-url;
                     model <=> root.llm-model;
-                    gemini-model <=> root.gemini-model;
-                    gemini-key-ok: root.gemini-key-ok;
                     openrouter-model <=> root.openrouter-model;
                     openrouter-custom <=> root.openrouter-custom;
                     openrouter-models: root.openrouter-models;
@@ -1316,8 +1290,6 @@ export component AppWindow inherits Window {
                     backend <=> root.llm-backend;
                     url <=> root.llm-url;
                     model <=> root.llm-model;
-                    gemini-model <=> root.gemini-model;
-                    gemini-key-ok: root.gemini-key-ok;
                     openrouter-model <=> root.openrouter-model;
                     openrouter-custom <=> root.openrouter-custom;
                     openrouter-models: root.openrouter-models;

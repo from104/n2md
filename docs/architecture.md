@@ -52,12 +52,11 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 
 | 모델 값 | 백엔드 |
 |---|---|
-| `gemini*` | Gemini REST. 표·그림을 포함한 문서를 통째로 보내고 답을 검사 없이 쓴다. 지시문도 다르다(`prompt`). 키는 `GEMINI_API_KEY` |
 | `openrouter/<ID>` | OpenRouter `/chat/completions`. 키는 `apikey.rs` 가 보안 저장소, `OPENROUTER_API_KEY` 순으로 찾음. 생각은 모델이 받는 가장 낮은 단계로 보내고, 400 이면 빼고 다시 보낸다 |
 | `embedded`, `*.gguf` | `embedded::polish` |
 | 그 밖(`local`, 빈 값 포함) | OpenAI 호환 `/v1/chat/completions`. `local`·빈 값이면 `N2MD_LLM_MODEL` |
 
-로컬 서버, OpenRouter, 내장 엔진은 `polish_chunks` 를 함께 쓴다. 낱말·링크 검사는 여기에 있으므로 Gemini 에는 적용되지 않는다.
+세 백엔드 모두 `polish_chunks` 를 쓴다. 낱말·링크 검사가 여기에 있으므로 새 백엔드도 이 함수를 거친다.
 
 1. 그림 데이터 URL(`](data:...)`)을 `](n2md-img-N)` 로 바꿔 둔다.
 2. 문서를 `N2MD_LLM_CHUNK`(2500자) 안팎으로 나눈다. 코드 울타리 안에서는 자르지 않는다. 표 줄(`|` 로 시작)과 그림이 있는 덩어리는 보내지 않고 `[n2md-block-N]` 자리표만 남겨 앞뒤 글이 이어지게 한다.
@@ -91,14 +90,14 @@ OCR 은 libtesseract 링크(leptess) 대신 실행 파일을 부른다. leptess 
 - keyring 크레이트로 Windows 자격 증명 관리자와 Linux Secret Service 에 둔다. 서비스 이름 `n2md`, 항목 `openrouter-api-key`.
 - 읽는 순서는 저장소, `OPENROUTER_API_KEY`. 저장소를 쓸 수 없으면 프로세스 메모리에만 두고 `KeySource::Session` 을 돌려준다.
 - 저장소가 잠금 해제 창을 띄우며 기다릴 수 있어 화면 스레드에서 부르지 않는다.
-- 설정 파일·로그·오류 문구에 키를 쓰지 않는다. Gemini 키는 환경변수로만 받는다.
+- 설정 파일·로그·오류 문구에 키를 쓰지 않는다.
 
 ## n2md-gui
 
 - `ui/app.slint`: 머리줄(앱 아이콘, 단일 파일·폴더 일괄 세그먼트, 테마·정보 단추), `FileArea`(빈 목록은 끌어 놓기 영역), `OptionsCard`(저장 위치·LLM 다듬기·확장자·하위 폴더 설정 행, LLM 을 켜면 엔진 설정 행이 펼쳐진다), 아래 동작줄, 로그 서랍, 확장자 고르기 팝업. 색·모서리는 `Theme` 전역(UNIM 디자인 토큰), 규칙은 `docs/design/system/README.md`.
 - `src/main.rs`: 목록 모델(`VecModel`)을 스레드 지역 `State` 에 두고 작업 스레드는 `Poster` 로 `Msg` 를 보내 `slint::invoke_from_event_loop` 에서 화면을 고친다. 변환·모델 받기 모두 이 방식이다.
 - 변환 대상: `Scope`(`Auto` 대기 항목, 없으면 전체 · `All` 전체 · `One` 한 줄). 다듬기 엔진이 없어 보류한 대상은 `State.held` 에 두고 "다듬지 않고 변환"이 이어받는다.
-- 설정: `settings.json` 에 LLM 카드 값만 저장한다. 변환을 시작할 때와 창을 닫을 때 쓴다. API 키는 넣지 않는다. 0.2.0 이 저장한 옛 기본값(로컬 서버, `gemini-2.5-flash`)은 읽을 때 새 기본값으로 바꾼다.
+- 설정: `settings.json` 에 LLM 카드 값만 저장한다. 변환을 시작할 때와 창을 닫을 때 쓴다. API 키는 넣지 않는다. 0.2.0 이 저장한 옛 기본값(로컬 서버)이나 지금은 없는 엔진은 읽을 때 내장 엔진으로 바꾼다.
 - 완료 문구: `done_status` 가 성공 수와 경고 수를 낸다. 경고는 `ConvertOptions.warnings` 에 모아 로그로 보낸다.
 - 결과 열기: 줄마다 저장한 경로를 절대 경로로 들고 있다가 시스템 기본 앱으로 연다.
 - 글꼴: Linux 는 `prefer_korean_font` 가 설치된 한글 글꼴을 기본 글꼴 맨 앞에 둔다. 자모만 있는 글꼴이 먼저 뽑히면 받침 없는 글자가 풀려 보인다.

@@ -32,7 +32,7 @@ cargo build --release
 cargo test
 cargo clippy --all-targets        # 경고 0 유지
 cargo fmt
-target/release/n2md convert <파일> [--output <출력>] [--model embedded|local|gemini-…|openrouter/<ID>|<경로>.gguf]
+target/release/n2md convert <파일> [--output <출력>] [--model embedded|local|openrouter/<ID>|<경로>.gguf]
 target/release/n2md-gui
 ```
 

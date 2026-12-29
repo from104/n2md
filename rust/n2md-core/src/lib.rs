@@ -14,7 +14,7 @@
 //! | .png .jpg .jpeg .tiff .bmp | Tesseract OCR (시스템 실행 파일) |
 //! | URL | 받아서 markitdown-core HTML 변환 |
 //!
-//! `--model` 이 있으면 변환 뒤 Gemini 로 다듬는다. Python 브리지는 `N2MD_PY_FALLBACK=1` 일 때만
+//! `--model` 이 있으면 변환 뒤 LLM 으로 다듬는다. Python 브리지는 `N2MD_PY_FALLBACK=1` 일 때만
 //! Rust 변환 실패 시 대체 경로로 쓴다.
 
 pub mod apikey;

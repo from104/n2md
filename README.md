@@ -51,14 +51,13 @@ n2md convert 문서.hwpx --output 결과.md
 
 제목, 목록, 문단 같은 Markdown 서식을 고친다. 기본은 꺼져 있다.
 
-| 엔진 | 문서가 나가는 곳 | 원문 검사 |
-|---|---|---|
-| 내장 엔진 (llama.cpp, Gemma 4 E2B) | 없음 | 있음 |
-| 로컬 서버 (Ollama, LM Studio 등) | 지정한 서버 | 있음 |
-| OpenRouter | OpenRouter 와 모델 제공자 | 있음 |
-| Gemini | Google | 없음 |
+| 엔진 | 문서가 나가는 곳 |
+|---|---|
+| 내장 엔진 (llama.cpp, Gemma 4 E2B) | 없음 |
+| 로컬 서버 (Ollama, LM Studio 등) | 지정한 서버 |
+| OpenRouter | OpenRouter 와 모델 제공자 |
 
-원문 검사가 있는 엔진은 표와 그림을 보내지 않는다. 결과의 낱말이나 순서가 원문과 다르면 그 부분은 원문을 쓴다. Gemini 는 문서 전체를 보내고 답을 그대로 쓰므로 문장이 바뀔 수 있다.
+표와 그림은 모델에 보내지 않는다. 결과의 낱말이나 순서가 원문과 다르면 그 부분은 원문을 쓴다.
 
 내장 엔진 모델(2.54GB)은 앱의 "모델 받기"나 `n2md model-download` 로 처음 한 번 받는다. 엔진별 설정은 [사용 안내의 LLM 다듬기](docs/usage.md#llm-다듬기).
 
@@ -76,7 +75,7 @@ n2md convert 문서.hwpx --output 결과.md
 - OpenRouter 는 모델 ID 를 목록과 대조하고 모의 서버로 시험했다. 실제 서비스 호출은 아직 확인하지 않았다.
 - 로컬 서버는 LM Studio 로 시험했다. Ollama 로는 시험하지 않았다.
 - Linux Wayland 세션에서는 끌어 놓기를 받으려고 X11(Xwayland)로 띄운다.
-- 다듬기는 표 서식을 고치지 않는다(Gemini 제외).
+- 다듬기는 표 서식을 고치지 않는다.
 - 내장 엔진은 GPU 의 첫 실행에서 셰이더를 준비하느라 몇 분 걸릴 수 있다.
 - macOS 판은 없다. Flatpak 은 매니페스트만 있고 빌드를 시험하지 않았다.
 

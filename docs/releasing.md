@@ -65,7 +65,7 @@ Linux (AppImage, `install-appimage.sh`):
 공통:
 
 - [ ] OpenRouter 키 저장, 재실행 뒤 유지, 지우기
-- [ ] 외부 엔진(Gemini, OpenRouter)으로 실제 문서 하나를 다듬는다
+- [ ] OpenRouter 로 실제 문서 하나를 다듬는다
 - [ ] README 의 "알려진 제한"이 이번 판과 맞다
 
 ## 다음 판에서 아직 확인하지 않은 것

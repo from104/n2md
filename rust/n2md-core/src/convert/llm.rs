@@ -1,9 +1,8 @@
-//! LLM 다듬기. 내장 엔진(`embedded.rs`) 말고 세 백엔드를 둔다.
+//! LLM 다듬기. 내장 엔진(`embedded.rs`) 말고 두 백엔드를 둔다.
 //!
-//! - 로컬 (기본): OpenAI 호환 `/v1/chat/completions` (Ollama, llama.cpp `llama-server`, LM Studio 공통).
+//! - 로컬: OpenAI 호환 `/v1/chat/completions` (Ollama, llama.cpp `llama-server`, LM Studio 공통).
 //!   주소 `N2MD_LLM_URL` (기본 `http://localhost:11434/v1`), 모델 `N2MD_LLM_MODEL` (기본 `gemma4:e2b`).
 //!   모델은 앱에 넣지 않고 사용자가 띄운 서버를 쓴다.
-//! - Gemini: `--model` 이 `gemini` 로 시작하면 쓴다. 키는 `GEMINI_API_KEY` 환경변수에서만 읽는다.
 //! - OpenRouter: `--model` 이 `openrouter/` 로 시작하면 쓴다. 뒤는 OpenRouter 모델 ID 다.
 //!   키는 보안 저장소나 `OPENROUTER_API_KEY` 환경변수에서 읽고(`apikey.rs`) OpenRouter 주소로만 보낸다.
 //!
@@ -11,20 +10,6 @@
 //! 키는 파일·로그에 남기지 않는다. 실패하면 경고만 남기고 원문을 돌려준다 (Python 판 llm_polish 와 같음).
 
 use serde_json::{Value, json};
-
-/// Gemini 기본 모델
-pub const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
-/// 예전 기본 모델. Google 이 사용 중단으로 돌렸고, 설정에 남아 있으면 새 기본값으로 바꾼다.
-pub const OLD_DEFAULT_MODEL: &str = "gemini-2.5-flash";
-
-fn prompt(md: &str) -> String {
-    format!(
-        "You are a professional document editor. Your task is to polish the following Markdown text. \
-         Fix any formatting errors, improve readability, and ensure consistency, but do not change the core meaning. \
-         Return ONLY the polished Markdown text.\n\n\
-         --- START OF MARKDOWN ---\n{md}\n--- END OF MARKDOWN ---"
-    )
-}
 
 /// 로컬 서버 기본 모델 (Gemma 4 E2B, Ollama 이름)
 pub const DEFAULT_LOCAL_MODEL: &str = "gemma4:e2b";
@@ -92,9 +77,7 @@ const NO_OPENROUTER_KEY: &str =
 /// `url` 은 로컬 서버 주소 (None 이면 `N2MD_LLM_URL` 또는 기본값).
 pub fn polish(md: &str, model: &str, url: Option<&str>) -> (String, Option<String>) {
     let m = model.trim();
-    if m.to_ascii_lowercase().starts_with("gemini") {
-        polish_gemini(md, m)
-    } else if let Some(id) = openrouter_id(m) {
+    if let Some(id) = openrouter_id(m) {
         polish_openrouter(md, id)
     } else if m.eq_ignore_ascii_case("embedded") || m.to_ascii_lowercase().ends_with(".gguf") {
         super::embedded::polish(md, m)
@@ -116,11 +99,7 @@ pub fn polish(md: &str, model: &str, url: Option<&str>) -> (String, Option<Strin
 pub fn preflight(model: &str, url: Option<&str>) -> Option<String> {
     let m = model.trim();
     let lower = m.to_ascii_lowercase();
-    if lower.starts_with("gemini") {
-        std::env::var("GEMINI_API_KEY")
-            .map_or(true, |k| k.trim().is_empty())
-            .then(|| "GEMINI_API_KEY 환경변수가 없다".into())
-    } else if openrouter_id(m).is_some() {
+    if openrouter_id(m).is_some() {
         crate::apikey::OPENROUTER
             .get()
             .is_none()
@@ -631,74 +610,6 @@ pub(crate) fn strip_fence(s: &str) -> String {
         return body.trim_matches('\n').to_string() + "\n";
     }
     s.to_string()
-}
-
-fn polish_gemini(md: &str, model: &str) -> (String, Option<String>) {
-    let Some(key) = std::env::var("GEMINI_API_KEY")
-        .ok()
-        .filter(|k| !k.is_empty())
-    else {
-        return (
-            md.to_string(),
-            Some("GEMINI_API_KEY 가 없어 다듬기를 건너뜀".into()),
-        );
-    };
-    let model = if model.trim().is_empty() {
-        DEFAULT_MODEL
-    } else {
-        model.trim()
-    };
-    let base = std::env::var("N2MD_GEMINI_BASE")
-        .unwrap_or_else(|_| "https://generativelanguage.googleapis.com".into());
-    let url = format!("{base}/v1beta/models/{model}:generateContent");
-    let body = json!({ "contents": [ { "parts": [ { "text": prompt(md) } ] } ] });
-    let resp = agent(600)
-        .post(&url)
-        .header("x-goog-api-key", &key)
-        .send_json(&body);
-    let mut resp = match resp {
-        Ok(r) => r,
-        // 오류 문구에 URL·키가 섞이지 않게 종류만 남긴다
-        Err(e) => {
-            return (
-                md.to_string(),
-                Some(format!("LLM 다듬기 실패: 연결 오류 ({})", err_kind(&e))),
-            );
-        }
-    };
-    let status = resp.status().as_u16();
-    let v: Value = match resp.body_mut().read_json() {
-        Ok(v) => v,
-        Err(_) => {
-            return (
-                md.to_string(),
-                Some(format!("LLM 다듬기 실패: HTTP {status}")),
-            );
-        }
-    };
-    if status != 200 {
-        let msg = v["error"]["message"]
-            .as_str()
-            .unwrap_or("")
-            .chars()
-            .take(200)
-            .collect::<String>();
-        return (
-            md.to_string(),
-            Some(format!("LLM 다듬기 실패: HTTP {status} {msg}")),
-        );
-    }
-    let text: String = v["candidates"][0]["content"]["parts"]
-        .as_array()
-        .map(|ps| ps.iter().filter_map(|p| p["text"].as_str()).collect())
-        .unwrap_or_default();
-    if text.trim().is_empty() {
-        return (
-            md.to_string(),
-            Some("LLM 다듬기 결과가 비어 원문을 씀".into()),
-        );
-    }
-    (text, None)
 }
 
 fn err_kind(e: &ureq::Error) -> &'static str {

@@ -15,9 +15,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use n2md_core::apikey::{KeySource, OPENROUTER as OPENROUTER_KEY};
-use n2md_core::convert::llm::{
-    DEFAULT_MODEL as GEMINI_DEFAULT, OLD_DEFAULT_MODEL, OPENROUTER_MODELS, OPENROUTER_PREFIX,
-};
+use n2md_core::convert::llm::{OPENROUTER_MODELS, OPENROUTER_PREFIX};
 use n2md_core::{
     ConvertOptions, SUPPORTED_EXTENSIONS, collect_files, convert_file, python, truncate_path,
 };
@@ -627,7 +625,6 @@ fn load_settings(ui: &AppWindow) {
     {
         ui.set_gguf_found(p.to_string_lossy().as_ref().into());
     }
-    ui.set_gemini_key_ok(std::env::var("GEMINI_API_KEY").is_ok_and(|k| !k.trim().is_empty()));
     let presets: Vec<OrModel> = OPENROUTER_MODELS
         .iter()
         .map(|m| OrModel {
@@ -655,10 +652,10 @@ fn load_settings(ui: &AppWindow) {
             && llm["url"].as_str() == Some("http://localhost:11434/v1")
             && llm["model"].as_str() == Some("gemma4:e2b");
         ui.set_llm_backend(match b {
-            "gemini" => 1,
             "openrouter" => 3,
-            "embedded" if cfg!(feature = "embedded-llm") => 2,
-            _ if old_default && cfg!(feature = "embedded-llm") => 2,
+            "local" if !old_default => 0,
+            // 이제 없는 엔진이 저장돼 있어도 내장 엔진으로 시작한다
+            _ if cfg!(feature = "embedded-llm") => 2,
             _ => 0,
         });
     }
@@ -677,10 +674,6 @@ fn load_settings(ui: &AppWindow) {
     if let Some(t) = text("model") {
         ui.set_llm_model(t);
     }
-    // 0.2.0 은 고르지 않아도 그때 기본값을 저장했다
-    if let Some(t) = text("gemini_model").filter(|t| t.trim() != OLD_DEFAULT_MODEL) {
-        ui.set_gemini_model(t);
-    }
     if let Some(t) = text("openrouter_model") {
         ui.set_openrouter_custom(!OPENROUTER_MODELS.iter().any(|m| m.id == t.as_str()));
         ui.set_openrouter_model(t);
@@ -692,11 +685,10 @@ fn save_settings(ui: &AppWindow) {
     let v = serde_json::json!({
         "llm": {
             "enabled": ui.get_llm_enabled(),
-            "backend": match ui.get_llm_backend() { 1 => "gemini", 2 => "embedded", 3 => "openrouter", _ => "local" },
+            "backend": match ui.get_llm_backend() { 2 => "embedded", 3 => "openrouter", _ => "local" },
             "gguf": ui.get_llm_gguf().trim(),
             "url": ui.get_llm_url().trim(),
             "model": ui.get_llm_model().trim(),
-            "gemini_model": ui.get_gemini_model().trim(),
             "openrouter_model": ui.get_openrouter_model().trim(),
         }
     });
@@ -719,11 +711,6 @@ fn llm_target(ui: &AppWindow) -> Option<(String, Option<String>)> {
     };
     Some(match ui.get_llm_backend() {
         2 => (or(ui.get_llm_gguf(), "embedded"), None),
-        1 => {
-            let m = or(ui.get_gemini_model(), GEMINI_DEFAULT);
-            let ok = m.to_ascii_lowercase().starts_with("gemini");
-            (if ok { m } else { GEMINI_DEFAULT.into() }, None)
-        }
         3 => {
             let id = or(ui.get_openrouter_model(), OPENROUTER_MODELS[0].id);
             (format!("{OPENROUTER_PREFIX}{id}"), None)
@@ -801,7 +788,6 @@ fn llm_options(ui: &AppWindow, polish: bool) -> ConvertOptions {
             }
             format!("내장 엔진 ({found})")
         }
-        1 => format!("Gemini ({model})"),
         3 => format!(
             "OpenRouter ({})",
             model.strip_prefix(OPENROUTER_PREFIX).unwrap_or(&model)
